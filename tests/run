@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+python3 - <<'PY'
+import json
+from pathlib import Path
+
+manifests = [
+    Path("manifest.json"),
+    Path("shell/ekollof.osk/manifest.json"),
+    Path("shell/ekollof.osk-applet/manifest.json"),
+]
+for path in manifests:
+    json.loads(path.read_text(encoding="utf-8"))
+    print(f"ok - {path} parses")
+
+root_manifest = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
+for kind, entry in root_manifest["entryPoints"].items():
+    entry_path = Path(entry)
+    if not entry_path.is_file():
+        raise SystemExit(f"missing {kind} entry point: {entry}")
+    print(f"ok - {kind} entry point exists: {entry}")
+PY
+
+bash -n install.sh
+echo "ok - install.sh syntax"
+bash -n hypr/osk-toggle.sh
+echo "ok - osk-toggle.sh syntax"
+
+python3 tests/osk-json-test.py
+
+echo "ok - portable tests passed"

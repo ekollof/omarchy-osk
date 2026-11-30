@@ -216,6 +216,12 @@ path — a `hyprctl reload` keeps the old inode mapped). Socket protocol,
 access control, threading and teardown: header of `hypr-osk/src/main.cpp`.
 Vendored/build pins: [docs/PINS.md](docs/PINS.md).
 
+## Tests
+
+Portable checks live in `tests/run`: manifest parsing and entry points,
+shell syntax, and the config-helper tests in `tests/osk-json-test.py`.
+Run `bash tests/run`; CI runs it on every push and pull request.
+
 ## License
 
 MIT for this repo's code (`LICENSE`). Vendored hyprgrass keeps its upstream
