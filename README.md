@@ -41,7 +41,10 @@ window has focus — exactly like wvkbd, but native to the Omarchy shell.
 - **Layouts**: any layout installed under `/usr/share/X11/xkb`
   (`LAYOUT dk`, `us(intl)`, …). The plugin dumps the letter grid of the
   active keymap to the shell, so labels always match what typing produces.
-  The default comes from the session locale (`da_DK` → `dk`, …).
+  The default comes from the session locale (`da_DK` → `dk`, …). The overlay
+  follows the active XKB group of the keyboard being typed on: switching
+  with Alt+Shift or `hyprctl switchxkblayout` redraws the grid to that layout
+  for the session, without changing the saved default.
 
 ## Install
 

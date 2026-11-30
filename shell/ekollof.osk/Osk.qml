@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
@@ -38,7 +39,8 @@ Item {
   property var stickyMods: ({ "ctrl": false, "alt": false, "super": false })
 
   // Settings, persisted in ~/.config/omarchy/osk.json
-  property string layout: ""          // "us", "dk", "us(intl)"…
+  property string layout: ""          // "us", "dk", "us(intl)"… (current; follows the active group)
+  property string savedLayout: ""     // persisted default in osk.json
   property int repeatDelay: 400       // ms before hold-repeat starts
   property int repeatInterval: 60     // ms between repeats
   property bool repeatEnabled: true   // hold-to-repeat on/off (bar applet toggle)
@@ -54,6 +56,11 @@ Item {
   property bool gamepad: true         // want: pad reader on (auto when a pad streams)
   property bool padActive: false      // have: plugin holds a streaming pad (push)
   property var gamepadMap: ({})       // allowlisted button/stick map (osk.json)
+
+  // Active XKB group tracking: the keyboard named by the last activelayout
+  // event, and whether a devices query is still owed.
+  property string layoutQueryKeyboard: ""
+  property bool layoutQueryPending: false
 
   // Gamepad grid navigation (Steam-like typing): the plugin routes pad
   // buttons to `nav <action> <1|0>` lines while the panel is visible.
@@ -84,6 +91,9 @@ Item {
     root.navCol = 6
     root.clampNav()
     send("MON") // re-check which screen carries the touch surface
+    // The group may have changed while the overlay was closed; mirror it
+    // before the first grid is shown.
+    root.requestActiveLayout("")
     syncPanel()
     // The layer surface maps asynchronously after we show; a PANEL that
     // lands first finds no mapped ekollof-osk layer, so the plugin gates
@@ -167,6 +177,7 @@ Item {
     if (!/^[a-z0-9_-]+(\([a-z0-9_-]+\))?$/.test(layout))
       layout = defaultLayout()
     root.layout = layout
+    root.savedLayout = layout
     root.repeatDelay = clampInt(cfg.repeatDelay, 100, 2000, 400)
     root.repeatInterval = clampInt(cfg.repeatInterval, 15, 500, 60)
     root.repeatEnabled = cfg.repeat !== undefined ? !!cfg.repeat : true // default on
@@ -199,7 +210,7 @@ Item {
       return
     }
     root.cfgPendingBody = JSON.stringify({
-      layout: root.layout,
+      layout: root.savedLayout,
       repeat: root.repeatEnabled,
       repeatDelay: root.repeatDelay,
       repeatInterval: root.repeatInterval,
@@ -268,10 +279,121 @@ Item {
       return "err bad layout"
     }
     root.layout = layout
+    root.savedLayout = layout
     root.announced = false // layout changed: re-handshake
     persistConfig()
     Qt.callLater(root.announce)
     return "ok"
+  }
+
+  // ---- follow the active XKB group ---------------------------------------
+  // activelayout names the keyboard and the layout's display name; LAYOUT
+  // wants the xkb code, so read the named keyboard from hyprctl instead of
+  // parsing that second field. The plugin's own hypr-osk-vk raises the event
+  // too when our LAYOUT lands, so it and other non-typing devices are skipped
+  // to keep the handshake from feeding back into the listener.
+  function isTypedKeyboard(name) {
+    var n = String(name || "")
+    if (/^hypr-osk-vk(-\d+)?$/.test(n)) return false
+    if (/^hl-virtual-keyboard(-.*)?$/.test(n)) return false
+    if (/^openlinkhub-virtual-(keyboard|mouse)(-\d+)?$/.test(n)) return false
+    if (/^(power-button|sleep-button|lid-switch|video-bus)(-\d+)?$/.test(n)) return false
+    return !/-(wmi-hotkeys|wireless-radio-control|consumer-control)(-\d+)?$/.test(n)
+  }
+
+  function eventKeyboard(event) {
+    var parts = null
+    try {
+      if (event && event.parse)
+        parts = event.parse(2)
+    } catch (e) {
+    }
+    if (!parts)
+      parts = String(event && event.data ? event.data : "").split(",")
+    return String(parts[0] || "")
+  }
+
+  function requestActiveLayout(keyboardName) {
+    root.layoutQueryKeyboard = String(keyboardName || "")
+    root.layoutQueryPending = true
+    layoutQueryTimer.restart()
+  }
+
+  function runLayoutQuery() {
+    if (devicesProc.running)
+      return
+    root.layoutQueryPending = false
+    devicesProc.running = true
+  }
+
+  // With no event-named keyboard (a sync on open), take the typed device
+  // furthest through the seat's layout list; a seat in lockstep reads the
+  // same whichever device answers.
+  function pickKeyboard(keyboards) {
+    var best = null
+    for (var i = 0; i < keyboards.length; i++) {
+      var keyboard = keyboards[i]
+      if (!keyboard || !root.isTypedKeyboard(keyboard.name) || !keyboard.layout)
+        continue
+      if (!best || (Number(keyboard.active_layout_index) || 0) > (Number(best.active_layout_index) || 0))
+        best = keyboard
+    }
+    return best
+  }
+
+  // `layout` is the whole configured list ("us,il"), not the active entry;
+  // active_layout_index picks the entry, and `variant` is the parallel list
+  // of per-layout variants. Compose the LAYOUT spec (us, il, us(intl)).
+  function activeLayoutName(keyboard) {
+    var names = String(keyboard && keyboard.layout ? keyboard.layout : "")
+      .split(",").map(function(name) { return name.trim() }).filter(function(name) { return name !== "" })
+    if (names.length === 0)
+      return ""
+    var variants = String(keyboard && keyboard.variant ? keyboard.variant : "")
+      .split(",").map(function(name) { return name.trim() })
+    var index = Number(keyboard.active_layout_index) || 0
+    if (index < 0 || index >= names.length)
+      index = 0
+    var variant = variants[index] || ""
+    return variant ? names[index] + "(" + variant + ")" : names[index]
+  }
+
+  function applyActiveLayout(raw) {
+    var data = null
+    try {
+      data = JSON.parse(raw || "{}")
+    } catch (e) {
+      return
+    }
+    var keyboards = data && Array.isArray(data.keyboards) ? data.keyboards : []
+    var keyboard = null
+    if (root.layoutQueryKeyboard !== "") {
+      for (var i = 0; i < keyboards.length; i++) {
+        if (keyboards[i] && String(keyboards[i].name) === root.layoutQueryKeyboard) {
+          keyboard = keyboards[i]
+          break
+        }
+      }
+      if (!keyboard || !root.isTypedKeyboard(keyboard.name))
+        return
+    } else {
+      keyboard = root.pickKeyboard(keyboards)
+    }
+    if (!keyboard)
+      return
+    root.followLayout(root.activeLayoutName(keyboard))
+  }
+
+  function followLayout(arg) {
+    const layout = String(arg || "").trim()
+    if (!root.cfgLoaded || !/^[a-z0-9_-]+(\([a-z0-9_-]+\))?$/.test(layout))
+      return
+    if (layout === root.layout)
+      return
+    root.layout = layout
+    root.announced = false // re-send LAYOUT and pull the new grid
+    // Session-only: the layout saved in osk.json remains the user's default.
+    Qt.callLater(root.announce)
   }
 
   function setRepeat(arg) {
@@ -643,6 +765,50 @@ Item {
       // a fresh Socket object is the only way to retry a failed connect
       sockLoader.active = false
       sockLoader.active = true
+    }
+  }
+
+  // activelayout arrives on Hyprland's event socket. Coalesce briefly:
+  // `switchxkblayout all next` emits one event per keyboard for one switch.
+  Timer {
+    id: layoutQueryTimer
+    interval: 50
+    onTriggered: root.runLayoutQuery()
+  }
+
+  Process {
+    id: devicesProc
+    command: ["hyprctl", "-j", "devices"]
+    stdout: StdioCollector {
+      id: devicesOut
+      waitForEnd: true
+    }
+    onExited: function(code) {
+      if (code === 0)
+        root.applyActiveLayout(devicesOut.text)
+      if (root.layoutQueryPending)
+        layoutQueryTimer.restart()
+    }
+  }
+
+  Connections {
+    target: Hyprland
+
+    function onRawEvent(event) {
+      if (!event || !event.name)
+        return
+      // A reload can add or remove groups without a switch, leaving the
+      // overlay on a layout the seat no longer has.
+      if (event.name === "configreloaded") {
+        root.requestActiveLayout("")
+        return
+      }
+      if (event.name !== "activelayout")
+        return
+      var keyboard = root.eventKeyboard(event)
+      if (!root.isTypedKeyboard(keyboard))
+        return
+      root.requestActiveLayout(keyboard)
     }
   }
 
@@ -1099,7 +1265,7 @@ Item {
 
   onOpenedChanged: syncPanel()
   onPanelHChanged: syncPanel()
-  Component.onCompleted: { // rev26
+  Component.onCompleted: { // rev28
     // @@loaded@@
     root.startConfigLoad()
   }
