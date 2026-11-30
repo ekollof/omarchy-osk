@@ -1,5 +1,7 @@
 name: tests
 
+# Portable checks only. The overlay, compositor plugin and socket tests need a
+# live Omarchy session, so they stay in the local testing checklist.
 on:
   push:
   pull_request:
@@ -11,7 +13,16 @@ jobs:
   portable:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    container:
+      image: docker.io/library/archlinux@sha256:bddb91b7a73f31ed6be307fc8ec75e5dd59ff8ccf6c5a1bbb8205f14702c6b4a
     steps:
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install test dependencies
+        run: pacman -S --noconfirm --needed python
       - name: Run portable tests
-        run: bash tests/run
+        run: |
+          useradd -m tester
+          chmod -R a+rX "$GITHUB_WORKSPACE"
+          su tester -c "cd '$GITHUB_WORKSPACE' && bash tests/run"

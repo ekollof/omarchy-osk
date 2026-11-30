@@ -220,7 +220,9 @@ Vendored/build pins: [docs/PINS.md](docs/PINS.md).
 
 Portable checks live in `tests/run`: manifest parsing and entry points,
 shell syntax, and the config-helper tests in `tests/osk-json-test.py`.
-Run `bash tests/run`; CI runs it on every push and pull request.
+Run `bash tests/run`; CI runs it on every push and pull request in an Arch
+container. Live Omarchy/QML and compositor checks stay in the local testing
+checklist in `AGENTS.md`.
 
 ## License
 
