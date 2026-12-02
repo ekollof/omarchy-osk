@@ -1,10 +1,10 @@
-#!/bin/bash
+#!/usr/bin/bash
 set -euo pipefail
 
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd -- "$(/usr/bin/dirname -- "${BASH_SOURCE[0]}")/.." && /usr/bin/pwd)
 cd "$root"
 
-python3 - <<'PY'
+/usr/bin/python3 - <<'PY'
 import json
 from pathlib import Path
 
@@ -25,11 +25,11 @@ for kind, entry in root_manifest["entryPoints"].items():
     print(f"ok - {kind} entry point exists: {entry}")
 PY
 
-bash -n install.sh
+/usr/bin/bash -n install.sh
 echo "ok - install.sh syntax"
-bash -n hypr/osk-toggle.sh
+/usr/bin/bash -n hypr/osk-toggle.sh
 echo "ok - osk-toggle.sh syntax"
 
-python3 tests/osk-json-test.py
+/usr/bin/python3 tests/osk-json-test.py
 
 echo "ok - portable tests passed"

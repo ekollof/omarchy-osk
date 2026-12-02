@@ -39,6 +39,7 @@ Panel {
   property var gamepadMap: ({})
   property bool padBindsOpen: false
   property string saveError: ""
+  property string panelTab: "keyboard"
   readonly property var padAnalogOptions: ["rightStick,rightPad", "rightStick", "leftStick", "rightPad", "none"]
   readonly property var padActOptions: [
     "none", "enter", "escape", "backspace", "space", "tab",
@@ -306,7 +307,24 @@ Panel {
         textFormat: Text.PlainText
       }
 
+      ButtonGroup {
+        width: parent.width
+        options: [
+          { value: "keyboard", label: "Keyboard" },
+          { value: "gamepad", label: "Gamepad" },
+          { value: "pointer", label: "Pointer" }
+        ]
+        value: root.panelTab
+        foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
+        fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+        onChanged: function(v) {
+          root.panelTab = v
+          panelFlick.contentY = 0
+        }
+      }
+
       Toggle {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         label: "Enabled"
         description: "Bar toggle, swipe-up gesture and SUPER+SHIFT+K summon the keyboard"
@@ -317,6 +335,7 @@ Panel {
       }
 
       Toggle {
+        visible: root.panelTab === "pointer"
         width: parent.width
         label: "Virtual pointing device"
         description: root.touchSwallow
@@ -332,6 +351,7 @@ Panel {
       }
 
       Button {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         text: "Toggle keyboard"
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
@@ -341,12 +361,14 @@ Panel {
       }
 
       PanelSeparator {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
       }
 
       // ---------- gamepad ----------
       PanelSectionHeader {
+        visible: root.panelTab === "gamepad"
         width: parent.width
         text: "Gamepad"
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
@@ -354,6 +376,7 @@ Panel {
       }
 
       Toggle {
+        visible: root.panelTab === "gamepad"
         width: parent.width
         label: "Gamepad control"
         description: !root.gamepad ? "Off: the pad reader holds no device"
@@ -366,6 +389,7 @@ Panel {
       }
 
       Text {
+        visible: root.panelTab === "gamepad"
         width: parent.width
         wrapMode: Text.WordWrap
         text: "Steam Controller (Puck) and standard Bluetooth/USB gamepads (DualSense, Xbox, 8BitDo, …). Valve hidraw is preferred when both are present. Steam client will fight hidraw — quit it while using the Puck."
@@ -375,6 +399,7 @@ Panel {
       }
 
       Dropdown {
+        visible: root.panelTab === "gamepad"
         width: parent.width
         label: "Pointer"
         value: (root.gamepadMap && root.gamepadMap.pointer) ? root.gamepadMap.pointer : "rightStick,rightPad"
@@ -385,6 +410,7 @@ Panel {
       }
 
       Dropdown {
+        visible: root.panelTab === "gamepad"
         width: parent.width
         label: "Scroll (nav when keyboard is open)"
         value: (root.gamepadMap && root.gamepadMap.scroll) ? root.gamepadMap.scroll : "leftStick"
@@ -395,6 +421,7 @@ Panel {
       }
 
       Toggle {
+        visible: root.panelTab === "gamepad"
         width: parent.width
         label: "Button mapping"
         description: root.padBindsOpen ? "On: A/B/X/Y, Guide, Start, triggers" : "Off: collapsed — pointer and scroll stay above"
@@ -407,7 +434,7 @@ Panel {
       Column {
         width: parent.width
         spacing: Style.space(12)
-        visible: root.padBindsOpen
+        visible: root.panelTab === "gamepad" && root.padBindsOpen
         height: visible ? implicitHeight : 0
 
         Repeater {
@@ -451,12 +478,14 @@ Panel {
       }
 
       PanelSeparator {
+        visible: root.panelTab === "gamepad"
         width: parent.width
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
       }
 
       // ---------- layout ----------
       PanelSectionHeader {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         text: "Layout"
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
@@ -464,6 +493,7 @@ Panel {
       }
 
       Dropdown {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         label: "Keyboard layout"
         value: root.layout
@@ -477,12 +507,14 @@ Panel {
       }
 
       PanelSeparator {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
       }
 
       // ---------- key repeat ----------
       PanelSectionHeader {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         text: "Key repeat (hold any key)"
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
@@ -490,6 +522,7 @@ Panel {
       }
 
       Toggle {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         label: "Enable repeat"
         description: "Holding a key repeats it (first after the delay, then at the interval)"
@@ -503,6 +536,7 @@ Panel {
       }
 
       Column {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         spacing: Style.space(4)
 
@@ -527,6 +561,7 @@ Panel {
       }
 
       Column {
+        visible: root.panelTab === "keyboard"
         width: parent.width
         spacing: Style.space(4)
 
@@ -555,7 +590,7 @@ Panel {
       Column {
         width: parent.width
         spacing: Style.space(12)
-        visible: root.touchSwallow
+        visible: root.panelTab === "pointer" && root.touchSwallow
 
       PanelSectionHeader {
         width: parent.width
@@ -712,6 +747,16 @@ Panel {
         }
       }
       } // virtual-pointer settings
+
+      Text {
+        visible: root.panelTab === "pointer" && !root.touchSwallow
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: "Native touchscreen support is on — pointer, scroll and fling settings apply to the virtual pointing device and are hidden."
+        color: root.bar ? Qt.darker(root.bar.foreground, 1.4) : Qt.darker(Commons.Color.foreground, 1.4)
+        font.family: root.bar ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Style.font.caption
+      }
       } // column
     } // flickable
 
@@ -745,7 +790,7 @@ Panel {
   Process {
     id: stateProc
     property bool gotState: false
-    command: ["/bin/sh", "-c", "/usr/bin/timeout -k 1 3 /usr/bin/omarchy-shell ekollof.osk getState | /usr/bin/head -c 65536"]
+    command: ["/usr/bin/timeout", "-k", "1", "3", "/bin/sh", "-c", "/usr/bin/omarchy-shell ekollof.osk getState | /usr/bin/head -c 65536"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -768,7 +813,7 @@ Panel {
 
   Process {
     id: layoutsProc
-    command: ["/bin/sh", "-c", "/usr/bin/timeout -k 1 3 /usr/bin/localectl list-x11-keymap-layouts | /usr/bin/head -c 65536"]
+    command: ["/usr/bin/timeout", "-k", "1", "3", "/bin/sh", "-c", "/usr/bin/localectl list-x11-keymap-layouts | /usr/bin/head -c 65536"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.setLayouts(text)

@@ -8,8 +8,8 @@
 export PATH=/usr/bin:/bin
 LOCK="${XDG_RUNTIME_DIR:-/run/user/$(/usr/bin/id -u)}/osk-toggle.lock"
 exec 9>>"$LOCK"
-flock 9
-NOW=$(date +%s%N)
+/usr/bin/flock 9
+NOW=$(/usr/bin/date +%s%N)
 LAST=0
 read -r LAST <"$LOCK" || LAST=0
 case "$LAST" in

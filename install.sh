@@ -23,7 +23,7 @@ umask 022
 export PATH=/usr/bin:/bin
 export LC_ALL=C
 
-DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+DIR=$(cd "$(/usr/bin/dirname "${BASH_SOURCE[0]}")" && /usr/bin/pwd)
 UID_SELF=$(/usr/bin/id -u)
 
 need() {

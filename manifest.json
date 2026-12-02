@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ekollof.osk",
   "name": "On-screen keyboard",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "ekollof",
   "description": "On-screen keyboard + touchscreen pointer emulation for tablets: xkb-layout-driven OSK overlay that follows the active keyboard group, bar applet settings, hold-to-repeat, gamepad control (sticks, triggers, grid typing), and socket access control (compositor plugin via ./install.sh)",
   "kinds": [

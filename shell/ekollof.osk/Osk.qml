@@ -778,16 +778,38 @@ Item {
 
   Process {
     id: devicesProc
-    command: ["hyprctl", "-j", "devices"]
+    command: ["/bin/sh", "-c", "/usr/bin/hyprctl -j devices 2>/dev/null | /usr/bin/head -c 65536"]
     stdout: StdioCollector {
       id: devicesOut
       waitForEnd: true
     }
     onExited: function(code) {
+      devicesKill.stop()
       if (code === 0)
         root.applyActiveLayout(devicesOut.text)
       if (root.layoutQueryPending)
         layoutQueryTimer.restart()
+    }
+  }
+
+  // hyprctl talks to the compositor socket: a wedged compositor would hang
+  // the query forever. Same timer-kill discipline as the config loader.
+  Timer {
+    id: devicesTimeout
+    interval: 5000
+    running: devicesProc.running
+    onTriggered: {
+      devicesProc.running = false
+      devicesKill.start()
+    }
+  }
+
+  Timer {
+    id: devicesKill
+    interval: 1000
+    onTriggered: {
+      if (devicesProc.running)
+        devicesProc.signal(9)
     }
   }
 
