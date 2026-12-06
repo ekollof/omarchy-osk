@@ -64,6 +64,7 @@ Item {
 
   // Gamepad grid navigation (Steam-like typing): the plugin routes pad
   // buttons to `nav <action> <1|0>` lines while the panel is visible.
+  // True only while a controller is operational (gamepad on + padActive).
   property bool navActive: false
   property int navRow: 2
   property int navCol: 6
@@ -86,10 +87,10 @@ Item {
 
   function show() {
     root.opened = true
-    root.navActive = true
     root.navRow = 2
     root.navCol = 6
     root.clampNav()
+    root.updateNavActive()
     send("MON") // re-check which screen carries the touch surface
     // The group may have changed while the overlay was closed; mirror it
     // before the first grid is shown.
@@ -107,9 +108,7 @@ Item {
     root.shift = false
     root.capsLock = false
     stopRepeat()
-    root.navActive = false
-    root.navHeld = {}
-    navTimer.stop()
+    root.updateNavActive()
     for (const m in root.stickyMods)
       root.stickyMods[m] = false
     root.stickyModsChanged()
@@ -479,6 +478,7 @@ Item {
       root.gamepad = (v === "on" || v === "true" || v === "1")
     persistConfig()
     send("GAMEPAD " + (root.gamepad ? "on" : "off"))
+    root.updateNavActive()
     return root.gamepad ? "on" : "off"
   }
 
@@ -701,6 +701,7 @@ Item {
       const p = line.split(/\s+/)
       root.gamepad = p[1] === "1"
       root.padActive = p[2] === "1"
+      root.updateNavActive()
     } else if (line.indexOf("mon ") === 0) {
       // "mon <name> x y w h" — the monitor whose frame touch ev.pos is
       // normalized against; dock the keyboard there
@@ -1077,6 +1078,21 @@ Item {
   // Highlight-committed typing: D-pad / left stick move, A commits, X =
   // backspace, Y = space, B closes. Movement repeats while held (navTimer);
   // commits reuse activate() + the hold-repeat machinery with no key item.
+  // The highlight is only active while a controller is operational: without
+  // it navActive stays false so no key (e.g. 'h' at the default 2,6) shows
+  // highlighted.
+
+  function updateNavActive() {
+    const want = root.opened && root.gamepad && root.padActive
+    if (want === root.navActive)
+      return
+    root.navActive = want
+    if (!want) {
+      root.navHeld = {}
+      navTimer.stop()
+      stopRepeat()
+    }
+  }
 
   function navRows() {
     return KeyboardLayout.rows(root.currentLayer, root.grid)
@@ -1287,7 +1303,7 @@ Item {
 
   onOpenedChanged: syncPanel()
   onPanelHChanged: syncPanel()
-  Component.onCompleted: { // rev28
+  Component.onCompleted: { // rev29
     // @@loaded@@
     root.startConfigLoad()
   }
