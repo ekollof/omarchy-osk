@@ -79,7 +79,7 @@ fi
 RUNNING_HYPRLAND_VERSION=""
 LIVE_LOAD=1
 if [[ -n $HYPRLAND_VERSION && -x /usr/bin/hyprctl ]]; then
-  RUNNING_HYPRLAND_VERSION=$(/usr/bin/hyprctl version 2>/dev/null | /usr/bin/sed -n '1s/^Hyprland \([^- ]*\).*/\1/p')
+  RUNNING_HYPRLAND_VERSION=$(/usr/bin/hyprctl version 2>/dev/null | /usr/bin/sed -n '1s/^Hyprland \([^- ]*\).*/\1/p' || true)
   if [[ -n $RUNNING_HYPRLAND_VERSION && $RUNNING_HYPRLAND_VERSION != "$HYPRLAND_VERSION" ]]; then
     LIVE_LOAD=0
   fi
