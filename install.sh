@@ -75,12 +75,13 @@ fi
 
 # Building against newer headers while the old compositor is still running is
 # the normal post-upgrade, pre-reboot state. Deploy the rebuild, but never load
-# it into the mismatched compositor or reload its config into a version clash.
+# it into the mismatched compositor or one whose version could not be
+# confirmed (no/stale instance signature), or reload its config into a clash.
 RUNNING_HYPRLAND_VERSION=""
 LIVE_LOAD=1
 if [[ -n $HYPRLAND_VERSION && -x /usr/bin/hyprctl ]]; then
   RUNNING_HYPRLAND_VERSION=$(/usr/bin/hyprctl version 2>/dev/null | /usr/bin/sed -n '1s/^Hyprland \([^- ]*\).*/\1/p' || true)
-  if [[ -n $RUNNING_HYPRLAND_VERSION && $RUNNING_HYPRLAND_VERSION != "$HYPRLAND_VERSION" ]]; then
+  if [[ $RUNNING_HYPRLAND_VERSION != "$HYPRLAND_VERSION" ]]; then
     LIVE_LOAD=0
   fi
 fi
@@ -430,7 +431,7 @@ fi
 
 echo "omarchy-osk installed."
 if [[ "$LIVE_LOAD" == 0 ]]; then
-  echo "compositor plugins: built for Hyprland $HYPRLAND_VERSION; running $RUNNING_HYPRLAND_VERSION."
+  echo "compositor plugins: built for Hyprland $HYPRLAND_VERSION; running ${RUNNING_HYPRLAND_VERSION:-unknown}."
   echo "They load at the next Hyprland session (reboot or log out/in)."
 elif [[ -x /usr/bin/hyprctl ]]; then
   if /usr/bin/hyprctl plugin list | /usr/bin/grep -q hypr-osk; then
