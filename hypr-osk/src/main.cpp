@@ -400,6 +400,28 @@ class COskKeyboard : public IKeyboard {
 static SP<COskKeyboard>       g_oskKeyboard;
 static std::set<unsigned int> g_pressedKeys; /* evdev codes currently held on the device */
 
+/* ---------------- idle virtual pointer device ----------------
+ * hypr-osk re-emits touch as pointer events through the seat manager, but
+ * registers no pointer device of its own. The seat only advertises
+ * wl_pointer while at least one IPointer exists, so on a machine whose
+ * only pointer is unplugged (or was never attached) every client drops
+ * its wl_pointer and synthetic clicks — including taps on the OSK
+ * itself — go nowhere. This device never emits events; it only keeps
+ * the capability alive. */
+#include <hyprland/src/devices/IPointer.hpp>
+
+class COskPointer : public IPointer {
+  public:
+#if OSK_HYPRLAND_057_API
+    virtual bool                     isVirtual() const override { return true; }
+#else
+    virtual bool                     isVirtual() override { return true; }
+#endif
+    virtual SP<Aquamarine::IPointer> aq() override { return nullptr; }
+};
+
+static SP<COskPointer> g_oskPointer;
+
 static void execKey(unsigned evdev, int press);
 
 /* ---------------- xkb-driven text mapping ----------------
@@ -4007,6 +4029,25 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         rebuildGrid();
     }
 
+    /* idle virtual pointer: keeps wl_pointer advertised when no physical
+     * pointer exists (see COskPointer). updateCapabilities is explicit
+     * because setupMouse does not recompute seat capabilities in 0.57 —
+     * without it a pointerless boot never advertises wl_pointer. */
+    g_oskPointer = makeShared<COskPointer>();
+    g_oskPointer->m_deviceName = "hypr-osk-pointer";
+    g_oskPointer->m_hlName     = "hypr-osk-pointer";
+    g_oskPointer->m_self       = g_oskPointer;
+    try {
+        g_pInputManager->newMouse(SP<IPointer>(g_oskPointer));
+        g_pInputManager->updateCapabilities();
+    } catch (const std::exception &e) {
+        Log::logger->log(Log::ERR, "[hypr-osk] newMouse threw: {}", std::string(e.what()));
+        g_oskPointer.reset();
+    } catch (...) {
+        Log::logger->log(Log::ERR, "[hypr-osk] newMouse threw (unknown)");
+        g_oskPointer.reset();
+    }
+
     /* drain timer lives on the main thread for the whole plugin lifetime,
      * disarmed until the eventfd callback (or the 10 ms fallback) arms it */
     g_drainTimer = makeShared<CEventLoopTimer>(
@@ -4133,6 +4174,10 @@ APICALL EXPORT void PLUGIN_EXIT() {
     if (g_oskKeyboard) {
         g_oskKeyboard->m_events.destroy.emit();
         g_oskKeyboard.reset();
+    }
+    if (g_oskPointer) {
+        g_oskPointer->m_events.destroy.emit();
+        g_oskPointer.reset();
     }
     clearIntendedShell();
     Log::logger->log(Log::INFO, "[hypr-osk] unloaded");
