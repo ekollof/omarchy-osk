@@ -588,6 +588,12 @@ Panel {
         }
       }
 
+      PanelSeparator {
+        visible: root.panelTab === "keyboard"
+        width: parent.width
+        foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
+      }
+
       Column {
         visible: root.panelTab === "keyboard"
         width: parent.width

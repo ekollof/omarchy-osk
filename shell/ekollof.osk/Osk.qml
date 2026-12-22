@@ -73,6 +73,11 @@ Item {
 
   readonly property real unit: (panel.width - Style.space(8) * 2) / 15.0 // widest row (home row)
   readonly property int keyH: Style.space(root.keyHeight)
+  // Key labels scale with the key height (20/15 u at the 46 u default) so
+  // they don't overflow short keys or look lost on tall ones.
+  readonly property real keyScale: root.keyHeight / 46.0
+  readonly property int keyLabelSize: Math.round(Style.space(20) * root.keyScale)
+  readonly property int keyLabelSizeSmall: Math.round(Style.space(15) * root.keyScale)
   readonly property int panelH: rowsCol.implicitHeight + Style.space(8) * 2
 
   function open(payloadJson) {
@@ -1286,7 +1291,7 @@ Item {
                   text: (key.upper && parent.modelData.s) ? parent.modelData.s : parent.modelData.l
                   color: key.active ? Commons.Color.bar.background : Commons.Color.bar.text
                   font.family: Style.fontFamily
-                  font.pixelSize: parent.modelData.l.length > 2 ? Style.space(15) : Style.space(20)
+                  font.pixelSize: parent.modelData.l.length > 2 ? root.keyLabelSizeSmall : root.keyLabelSize
                 }
 
                 TapHandler {
