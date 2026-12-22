@@ -48,6 +48,7 @@ Item {
   property int flingCap: 5500         // fling entry velocity cap (px/s)
   property int dragSlop: 12           // px of movement before a touch becomes a drag
   property int longPress: 450         // ms still-hold → right click (0 = off)
+  property int keyHeight: 46          // key height in Style.space units (persisted)
   property int scrollGain: 100        // two-finger scroll speed (percent)
   property bool scrollAxisPx: false   // true: axis value is pixels (terminals); false: Chromium-scaled
   property bool touchSwallow: true    // on: virtual pointer device; off: native touchscreen
@@ -71,7 +72,12 @@ Item {
   property var navHeld: ({})          // action -> true while its direction is held
 
   readonly property real unit: (panel.width - Style.space(8) * 2) / 15.0 // widest row (home row)
-  readonly property int keyH: Style.space(46)
+  readonly property int keyH: Style.space(root.keyHeight)
+  // Key labels scale with the key height (20/15 u at the 46 u default) so
+  // they don't overflow short keys or look lost on tall ones.
+  readonly property real keyScale: root.keyHeight / 46.0
+  readonly property int keyLabelSize: Math.round(Style.space(20) * root.keyScale)
+  readonly property int keyLabelSizeSmall: Math.round(Style.space(15) * root.keyScale)
   readonly property int panelH: rowsCol.implicitHeight + Style.space(8) * 2
 
   function open(payloadJson) {
@@ -184,6 +190,7 @@ Item {
     root.flingCap = clampInt(cfg.flingCap, 1000, 8000, 5500)
     root.dragSlop = clampInt(cfg.dragSlop, 4, 40, 12)
     root.longPress = clampInt(cfg.longPress, 0, 2000, 450)
+    root.keyHeight = clampInt(cfg.keyHeight, 24, 120, 46)
     root.scrollGain = clampInt(cfg.scrollGain, 50, 200, 100)
     root.scrollAxisPx = cfg.scrollAxisPx !== undefined ? !!cfg.scrollAxisPx : false
     root.touchSwallow = cfg.touchSwallow !== undefined ? !!cfg.touchSwallow : true
@@ -196,6 +203,7 @@ Item {
         cfg.gamepad === undefined || cfg.gamepadMap === undefined ||
         cfg.dragSlop === undefined || cfg.longPress === undefined ||
         cfg.scrollGain === undefined || cfg.scrollAxisPx === undefined ||
+        cfg.keyHeight === undefined ||
         cfg.repeatDelay !== root.repeatDelay || cfg.repeatInterval !== root.repeatInterval)
       persistConfig()
     // pushes the (possibly changed) layout to the plugin and pulls the grid
@@ -217,6 +225,7 @@ Item {
       flingCap: root.flingCap,
       dragSlop: root.dragSlop,
       longPress: root.longPress,
+      keyHeight: root.keyHeight,
       scrollGain: root.scrollGain,
       scrollAxisPx: root.scrollAxisPx,
       touchSwallow: root.touchSwallow,
@@ -258,6 +267,7 @@ Item {
       flingCap: root.flingCap,
       dragSlop: root.dragSlop,
       longPress: root.longPress,
+      keyHeight: root.keyHeight,
       scrollGain: root.scrollGain,
       scrollAxisPx: root.scrollAxisPx,
       touchSwallow: root.touchSwallow,
@@ -410,6 +420,13 @@ Item {
     if (v !== "on" && v !== "off" && v !== "true" && v !== "false" && v !== "1" && v !== "0")
       return "err need on|off"
     root.repeatEnabled = (v === "on" || v === "true" || v === "1")
+    persistConfig()
+    return "ok"
+  }
+
+  function setKeyHeight(arg) {
+    const v = clampInt(String(arg || "").trim(), 24, 120, root.keyHeight)
+    root.keyHeight = v
     persistConfig()
     return "ok"
   }
@@ -587,6 +604,10 @@ Item {
 
     function setRepeatEnabled(on: string): string {
       return root.setRepeatEnabled(on)
+    }
+
+    function setKeyHeight(height: string): string {
+      return root.setKeyHeight(height)
     }
 
     function setFling(decay: string, cap: string): string {
@@ -1270,7 +1291,7 @@ Item {
                   text: (key.upper && parent.modelData.s) ? parent.modelData.s : parent.modelData.l
                   color: key.active ? Commons.Color.bar.background : Commons.Color.bar.text
                   font.family: Style.fontFamily
-                  font.pixelSize: parent.modelData.l.length > 2 ? Style.space(15) : Style.space(20)
+                  font.pixelSize: parent.modelData.l.length > 2 ? root.keyLabelSizeSmall : root.keyLabelSize
                 }
 
                 TapHandler {
