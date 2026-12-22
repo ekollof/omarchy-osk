@@ -32,6 +32,7 @@ Panel {
   property int flingCap: 5500
   property int dragSlop: 12
   property int longPress: 450
+  property int keyHeight: 46
   property int scrollGain: 100
   property bool scrollAxisPx: false
   property bool touchSwallow: true
@@ -128,6 +129,8 @@ Panel {
       root.dragSlop = parseInt(cfg.dragSlop, 10) || 12
     if (cfg.longPress !== undefined)
       root.longPress = parseInt(cfg.longPress, 10) || 0
+    if (cfg.keyHeight !== undefined)
+      root.keyHeight = parseInt(cfg.keyHeight, 10) || 46
     if (cfg.scrollGain)
       root.scrollGain = parseInt(cfg.scrollGain, 10) || 100
     if (cfg.scrollAxisPx !== undefined)
@@ -582,6 +585,31 @@ Panel {
           integer: true
           onMoved: function(v) { root.repeatInterval = Math.round(v) }
           onReleased: function(v) { root.callOsk("setRepeat", root.repeatDelay + " " + root.repeatInterval) }
+        }
+      }
+
+      Column {
+        visible: root.panelTab === "keyboard"
+        width: parent.width
+        spacing: Style.space(4)
+
+        Text {
+          text: "Key height · " + root.keyHeight + " u"
+          color: root.bar ? root.bar.foreground : Commons.Color.foreground
+          font.family: root.bar ? root.bar.fontFamily : Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+
+        PanelSlider {
+          width: parent.width
+          bar: root.bar
+          value: root.keyHeight
+          minimum: 24
+          maximum: 120
+          step: 2
+          integer: true
+          onMoved: function(v) { root.keyHeight = Math.round(v) }
+          onReleased: function(v) { root.callOsk("setKeyHeight", root.keyHeight) }
         }
       }
 
