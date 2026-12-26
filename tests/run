@@ -25,8 +25,34 @@ for kind, entry in root_manifest["entryPoints"].items():
     print(f"ok - {kind} entry point exists: {entry}")
 PY
 
+/usr/bin/python3 - <<'PY'
+from pathlib import Path
+
+hook = Path("pacman/99-omarchy-osk-rebuild.hook.in").read_text(encoding="utf-8")
+for token, value in (("@OSK_DIR@", "/home/test/src/omarchy-osk"),
+                     ("@OSK_USER@", "testuser"), ("@OSK_HOME@", "/home/testuser"),
+                     ("@OSK_UID@", "1000")):
+    hook = hook.replace(token, value)
+assert "@OSK_" not in hook, "rendered pacman hook still has @OSK_ tokens"
+for needle in (
+    "Operation = Upgrade",
+    "Target = hyprland",
+    "When = PostTransaction",
+    "Exec = /usr/bin/runuser -u testuser -- /usr/bin/env HOME=/home/testuser "
+    "XDG_RUNTIME_DIR=/run/user/1000 /home/test/src/omarchy-osk/install.sh --rebuild-plugins",
+):
+    assert needle in hook, f"rendered pacman hook missing: {needle}"
+print("ok - pacman hook template renders")
+PY
+
 /usr/bin/bash -n install.sh
 echo "ok - install.sh syntax"
+
+if /usr/bin/bash ./install.sh --bogus 2>/dev/null; then
+  echo "fail - install.sh accepted --bogus" >&2
+  exit 1
+fi
+echo "ok - install.sh rejects unknown flags before building"
 /usr/bin/bash -n hypr/osk-toggle.sh
 echo "ok - osk-toggle.sh syntax"
 

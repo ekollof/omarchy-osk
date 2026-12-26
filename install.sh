@@ -9,6 +9,12 @@
 #   udev/99-omarchy-osk-steam-controller.rules   -> /etc/udev/rules.d/
 #     (gamepad hidraw access; needs root once, install.sh uses
 #     passwordless sudo when available and otherwise prints the commands)
+#   pacman/99-omarchy-osk-rebuild.hook.in        -> /etc/pacman.d/hooks/
+#     (rendered with this checkout's path/user; rebuilds the compositor
+#     plugins after a Hyprland package upgrade — same sudo pattern)
+#
+# --rebuild-plugins: build/publish only the compositor .so files (the
+# pacman hook calls this). Skips QML/glue/shell registration entirely.
 #
 # Idempotent: safe to re-run after every edit. The shell hot-reloads plugin
 # code, but a stale component cache can serve old QML — run `omarchy restart
@@ -23,8 +29,20 @@ umask 022
 export PATH=/usr/bin:/bin
 export LC_ALL=C
 
-DIR=$(cd "$(/usr/bin/dirname "${BASH_SOURCE[0]}")" && /usr/bin/pwd)
+# DIR is this script's own location, symlink-resolved: the pacman hook
+# baked in step 2c (and every $DIR-relative build/deploy path) must name
+# the real checkout even when install.sh is run via a symlink or PATH.
+DIR=$(/usr/bin/dirname "$(/usr/bin/readlink -f -- "${BASH_SOURCE[0]}")")
 UID_SELF=$(/usr/bin/id -u)
+
+# Parsed before need() so a bad flag fails fast without touching anything.
+REBUILD_PLUGINS=0
+for arg in "$@"; do
+  case "$arg" in
+    --rebuild-plugins) REBUILD_PLUGINS=1 ;;
+    *) echo "usage: $0 [--rebuild-plugins]" >&2; exit 2 ;;
+  esac
+done
 
 need() {
   local p=$1
@@ -40,6 +58,7 @@ need /usr/bin/mkdir
 need /usr/bin/mktemp
 need /usr/bin/stat
 need /usr/bin/dirname
+need /usr/bin/readlink
 need /usr/bin/id
 need /usr/bin/grep
 need /usr/bin/sed
@@ -228,6 +247,21 @@ else
   fi
 fi
 
+# Rebuild-only mode (pacman hook): the .so files above are the whole job.
+# Never load into a mismatched running compositor (LIVE_LOAD=0 after an
+# upgrade); when versions match, remap hypr-osk like the full install does.
+# hyprgrass is not live-loaded here, same as the full install.
+if (( REBUILD_PLUGINS )); then
+  echo "omarchy-osk compositor plugins rebuilt for Hyprland ${HYPRLAND_VERSION:-unknown}."
+  if [[ "$LIVE_LOAD" == 0 ]]; then
+    echo "Running compositor is ${RUNNING_HYPRLAND_VERSION:-unknown}: rebuilt plugins load at the next Hyprland session (reboot or log out/in)."
+  elif [[ "$OSK_LOCAL_BUILT" == 1 && -x /usr/bin/hyprctl ]]; then
+    /usr/bin/hyprctl plugin unload "$OSK_SO" >/dev/null 2>&1 || true
+    /usr/bin/hyprctl plugin load "$OSK_SO" >/dev/null 2>&1 || true
+  fi
+  exit 0
+fi
+
 # 2b. hidraw/input access for the Steam Controller Puck (gamepad reader).
 # Its hidraw nodes carry no ID_INPUT tag, so logind ignores them and they
 # stay root-only: without this rule the plugin can never open report 0x42
@@ -248,6 +282,55 @@ if [[ -f $UDEV_SRC ]]; then
     echo "  sudo install -m 644 \"$UDEV_SRC\" \"$UDEV_DEST\"" >&2
     echo "  sudo udevadm control --reload-rules" >&2
     echo "  sudo udevadm trigger --subsystem-match=hidraw --subsystem-match=input --action=change" >&2
+  fi
+fi
+
+# 2c. pacman hook: rebuild the compositor plugins when Hyprland upgrades.
+# The hook must name this checkout and this user (alpm runs it as root; it
+# drops privileges via runuser), so install.sh renders the template rather
+# than shipping a static hook: @OSK_DIR@ is $DIR above — wherever this
+# script actually lives, resolved at render time. alpm splits Exec on
+# whitespace with no shell, so checkout path/username characters outside a
+# safe allowlist cannot be represented: warn and skip in that case.
+HOOK_TEMPLATE="$DIR/pacman/99-omarchy-osk-rebuild.hook.in"
+HOOK_DEST="/etc/pacman.d/hooks/99-omarchy-osk-rebuild.hook"
+HOOK_RENDERED="$HOME/.local/share/omarchy-osk/99-omarchy-osk-rebuild.hook"
+if [[ -f $HOOK_TEMPLATE ]]; then
+  OSK_USER=$(/usr/bin/id -un)
+  HOOK_OK=1
+  for value in "$DIR" "$HOME" "$OSK_USER"; do
+    case "$value" in
+      *[!A-Za-z0-9_@%+=:,./-]*) HOOK_OK=0 ;;
+    esac
+  done
+  if (( HOOK_OK == 0 )); then
+    echo "warning: checkout path or username contains characters an alpm hook cannot represent; cannot install the pacman rebuild hook. Hyprland upgrades will need a manual ./install.sh." >&2
+  else
+    ensure_user_dir "$(/usr/bin/dirname "$HOOK_RENDERED")"
+      /usr/bin/python3 - "$HOOK_TEMPLATE" "$HOOK_RENDERED" "$OSK_USER" "$HOME" "$UID_SELF" "$DIR" <<'PY'
+import sys
+from pathlib import Path
+src, dest, user, home, uid, checkout = sys.argv[1:7]
+text = Path(src).read_text(encoding="utf-8")
+for token, value in (("@OSK_DIR@", checkout), ("@OSK_USER@", user),
+                     ("@OSK_HOME@", home), ("@OSK_UID@", uid)):
+    text = text.replace(token, value)
+if "@OSK_" in text:
+    sys.stderr.write("unrendered token in pacman hook template\n")
+    sys.exit(1)
+Path(dest).write_text(text, encoding="utf-8")
+PY
+      if [[ -f $HOOK_DEST ]] && /usr/bin/cmp -s "$HOOK_RENDERED" "$HOOK_DEST"; then
+        : # hook already installed for this checkout/user
+      elif [[ -x /usr/bin/sudo ]] && /usr/bin/sudo -n true 2>/dev/null; then
+        /usr/bin/sudo /usr/bin/mkdir -p /etc/pacman.d/hooks
+        /usr/bin/sudo /usr/bin/install -m 644 "$HOOK_RENDERED" "$HOOK_DEST"
+      else
+        echo "warning: cannot install $HOOK_DEST without root; Hyprland upgrades will not auto-rebuild the plugins." >&2
+        echo "run once:" >&2
+        echo "  sudo install -d -m 755 /etc/pacman.d/hooks" >&2
+        echo "  sudo install -m 644 \"$HOOK_RENDERED\" \"$HOOK_DEST\"" >&2
+      fi
   fi
 fi
 

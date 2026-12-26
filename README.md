@@ -22,6 +22,7 @@ window has focus — exactly like wvkbd, but native to the Omarchy shell.
 | `hypr/osk-toggle.sh` | Debounced toggle script |
 | `vendor/hyprgrass-0.57/` | Vendored hyprgrass + wf-touch for Hyprland 0.57 (exact commits in [docs/PINS.md](docs/PINS.md)) for the edge-swipe gesture |
 | `hyprpm.toml` | Optional: build the compositor plugin with `hyprpm` instead of `install.sh` |
+| `pacman/99-omarchy-osk-rebuild.hook.in` | Pacman hook (installed by `install.sh`): rebuilds the compositor plugins automatically after a Hyprland upgrade |
 
 ## How it works
 
@@ -56,11 +57,24 @@ Builds both compositor plugins (hypr-osk + vendored hyprgrass), deploys the
 shell plugins, the Hyprland glue and registers everything. Idempotent —
 re-run after every edit.
 
-After a Hyprland upgrade, run `./install.sh` once. It selects the matching
-hypr-osk API and vendored hyprgrass tree and rebuilds both. If newer headers
-are installed while the old compositor is still running (or the running
-version cannot be confirmed), it deploys the rebuild but skips loading it
-and tells you to reboot or log out/in.
+`./install.sh` selects the matching hypr-osk API and vendored hyprgrass
+tree and rebuilds both (it wipes the build dirs when the Hyprland version
+changes, so stale objects from the old API are never reused).
+
+`install.sh` also installs a pacman hook
+(`/etc/pacman.d/hooks/99-omarchy-osk-rebuild.hook`, rendered with this
+checkout's path and your username; needs root once — passwordless sudo if
+available, otherwise it prints the two `sudo install` commands). After a
+`hyprland` package upgrade the hook runs as root, drops to your user, and
+rebuilds just the compositor plugins against the new headers
+(`./install.sh --rebuild-plugins`) before pacman returns — so no manual
+rebuild is needed, and a reboot right after the update cannot race it. The
+rebuild is deployed but **not** loaded into the still-running old
+compositor; it takes effect at the next session (reboot or log out/in).
+Re-run `./install.sh` after moving this checkout so the hook's baked-in
+path stays correct. Likewise, if newer headers are installed while the old
+compositor is still running (or the running version cannot be confirmed),
+a manual `./install.sh` deploys the rebuild but skips loading it.
 
 This is **manual setup**: `omarchy plugin add` installs the shell UI only.
 The compositor plugin (touch→pointer, key injection) still requires
@@ -85,7 +99,9 @@ plugins in its own layout and supersedes a plugin-add copy — pick one path.
 `hyprpm` is an alternative route for the compositor plugin
 (`hyprpm update && hyprpm add <repo-url> && hyprpm enable hypr-osk`); the
 local install is the primary path and `install.sh` defers to hyprpm when it
-manages a plugin.
+manages a plugin. On the hyprpm route the pacman hook only reports that
+`hyprpm update` is needed; it does not run it for you (that can prompt for
+sudo interactively).
 
 The repository root also carries an Omarchy shell-plugin manifest, so the
 checkout validates with `omarchy plugin validate` and is discoverable for
@@ -197,6 +213,8 @@ session, so:
 
 ## Removal
 
+- **Pacman hook**: `sudo rm /etc/pacman.d/hooks/99-omarchy-osk-rebuild.hook`
+  (plus the rendered copy at `~/.local/share/omarchy-osk/` if present).
 - **Compositor plugins**: `hyprctl plugin unload ~/.local/share/hyprland/plugins/libhypr-osk.so`
   (same for `hyprgrass.so`, full path required), then delete the `.so` files
   to make it permanent. If hyprpm manages one: `hyprpm remove hypr-osk`.

@@ -1,0 +1,20 @@
+# omarchy-osk: rebuild the compositor plugins after a Hyprland upgrade.
+#
+# Rendered by install.sh with the checkout path and user baked in, and
+# installed to /etc/pacman.d/hooks/. alpm runs this (as root) after the
+# transaction commits; it drops to the owning user and rebuilds only the
+# .so files against the new headers. The still-running compositor is the
+# old version, so install.sh --rebuild-plugins deploys the rebuild without
+# loading it; it takes effect next session. Re-run install.sh after moving
+# the checkout so the baked-in path stays correct.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = hyprland
+Target = hyprland-git
+
+[Action]
+Description = Rebuilding omarchy-osk compositor plugins for the new Hyprland...
+When = PostTransaction
+Exec = /usr/bin/runuser -u @OSK_USER@ -- /usr/bin/env HOME=@OSK_HOME@ XDG_RUNTIME_DIR=/run/user/@OSK_UID@ @OSK_DIR@/install.sh --rebuild-plugins
