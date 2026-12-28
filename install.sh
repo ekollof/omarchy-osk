@@ -307,10 +307,15 @@ if [[ -f $HOOK_TEMPLATE ]]; then
     echo "warning: checkout path or username contains characters an alpm hook cannot represent; cannot install the pacman rebuild hook. Hyprland upgrades will need a manual ./install.sh." >&2
   else
     ensure_user_dir "$(/usr/bin/dirname "$HOOK_RENDERED")"
-      /usr/bin/python3 - "$HOOK_TEMPLATE" "$HOOK_RENDERED" "$OSK_USER" "$HOME" "$UID_SELF" "$DIR" <<'PY'
+    # Render in memory and pipe stdout into `sudo install /dev/stdin`:
+    # never copy a user-writable staging file as root — a substituted
+    # hook there would execute as root on the next pacman transaction.
+    # HOOK_RENDERED is only the artifact for the manual no-sudo fallback
+    # below, published via temp+rename (publish_file refuses symlinks).
+    hook_text=$(/usr/bin/python3 - "$HOOK_TEMPLATE" "$OSK_USER" "$HOME" "$UID_SELF" "$DIR" <<'PY'
 import sys
 from pathlib import Path
-src, dest, user, home, uid, checkout = sys.argv[1:7]
+src, user, home, uid, checkout = sys.argv[1:6]
 text = Path(src).read_text(encoding="utf-8")
 for token, value in (("@OSK_DIR@", checkout), ("@OSK_USER@", user),
                      ("@OSK_HOME@", home), ("@OSK_UID@", uid)):
@@ -318,19 +323,24 @@ for token, value in (("@OSK_DIR@", checkout), ("@OSK_USER@", user),
 if "@OSK_" in text:
     sys.stderr.write("unrendered token in pacman hook template\n")
     sys.exit(1)
-Path(dest).write_text(text, encoding="utf-8")
+sys.stdout.write(text)
 PY
-      if [[ -f $HOOK_DEST ]] && /usr/bin/cmp -s "$HOOK_RENDERED" "$HOOK_DEST"; then
-        : # hook already installed for this checkout/user
-      elif [[ -x /usr/bin/sudo ]] && /usr/bin/sudo -n true 2>/dev/null; then
-        /usr/bin/sudo /usr/bin/mkdir -p /etc/pacman.d/hooks
-        /usr/bin/sudo /usr/bin/install -m 644 "$HOOK_RENDERED" "$HOOK_DEST"
-      else
-        echo "warning: cannot install $HOOK_DEST without root; Hyprland upgrades will not auto-rebuild the plugins." >&2
-        echo "run once:" >&2
-        echo "  sudo install -d -m 755 /etc/pacman.d/hooks" >&2
-        echo "  sudo install -m 644 \"$HOOK_RENDERED\" \"$HOOK_DEST\"" >&2
-      fi
+    )
+    hook_tmp=$(/usr/bin/mktemp "$(/usr/bin/dirname "$HOOK_RENDERED")/.hook.XXXXXX")
+    printf '%s\n' "$hook_text" > "$hook_tmp"
+    publish_file "$hook_tmp" "$HOOK_RENDERED" 644
+    /usr/bin/rm -f -- "$hook_tmp"
+    if [[ -f $HOOK_DEST ]] && /usr/bin/cmp -s "$HOOK_RENDERED" "$HOOK_DEST"; then
+      : # hook already installed for this checkout/user
+    elif [[ -x /usr/bin/sudo ]] && /usr/bin/sudo -n true 2>/dev/null; then
+      /usr/bin/sudo /usr/bin/mkdir -p /etc/pacman.d/hooks
+      printf '%s\n' "$hook_text" | /usr/bin/sudo /usr/bin/install -m 644 /dev/stdin "$HOOK_DEST"
+    else
+      echo "warning: cannot install $HOOK_DEST without root; Hyprland upgrades will not auto-rebuild the plugins." >&2
+      echo "run once:" >&2
+      echo "  sudo install -d -m 755 /etc/pacman.d/hooks" >&2
+      echo "  sudo install -m 644 \"$HOOK_RENDERED\" \"$HOOK_DEST\"" >&2
+    fi
   fi
 fi
 

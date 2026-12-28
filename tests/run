@@ -43,6 +43,14 @@ for needle in (
 ):
     assert needle in hook, f"rendered pacman hook missing: {needle}"
 print("ok - pacman hook template renders")
+
+# The rendered hook is root-bound: install.sh must pipe the render into
+# `sudo install /dev/stdin`, never copy a user-writable staging file as
+# root (substitution would execute as root on the next pacman transaction).
+install_sh = Path("install.sh").read_text(encoding="utf-8")
+assert 'install -m 644 /dev/stdin "$HOOK_DEST"' in install_sh
+assert '/usr/bin/sudo /usr/bin/install -m 644 "$HOOK_RENDERED" "$HOOK_DEST"' not in install_sh
+print("ok - pacman hook is piped to sudo install, never staged")
 PY
 
 /usr/bin/bash -n install.sh
