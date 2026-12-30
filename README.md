@@ -64,7 +64,7 @@ changes, so stale objects from the old API are never reused).
 `install.sh` also installs a pacman hook
 (`/etc/pacman.d/hooks/99-omarchy-osk-rebuild.hook`, rendered with this
 checkout's path and your username; needs root once — passwordless sudo if
-available, otherwise it prints the two `sudo install` commands). After a
+available, otherwise it prompts for sudo when run from a terminal). After a
 `hyprland` package upgrade the hook runs as root, drops to your user, and
 rebuilds just the compositor plugins against the new headers
 (`./install.sh --rebuild-plugins`) before pacman returns — so no manual
@@ -213,8 +213,7 @@ session, so:
 
 ## Removal
 
-- **Pacman hook**: `sudo rm /etc/pacman.d/hooks/99-omarchy-osk-rebuild.hook`
-  (plus the rendered copy at `~/.local/share/omarchy-osk/` if present).
+- **Pacman hook**: `sudo rm /etc/pacman.d/hooks/99-omarchy-osk-rebuild.hook`.
 - **Compositor plugins**: `hyprctl plugin unload ~/.local/share/hyprland/plugins/libhypr-osk.so`
   (same for `hyprgrass.so`, full path required), then delete the `.so` files
   to make it permanent. If hyprpm manages one: `hyprpm remove hypr-osk`.

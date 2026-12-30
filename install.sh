@@ -294,7 +294,6 @@ fi
 # safe allowlist cannot be represented: warn and skip in that case.
 HOOK_TEMPLATE="$DIR/pacman/99-omarchy-osk-rebuild.hook.in"
 HOOK_DEST="/etc/pacman.d/hooks/99-omarchy-osk-rebuild.hook"
-HOOK_RENDERED="$HOME/.local/share/omarchy-osk/99-omarchy-osk-rebuild.hook"
 if [[ -f $HOOK_TEMPLATE ]]; then
   OSK_USER=$(/usr/bin/id -un)
   HOOK_OK=1
@@ -306,12 +305,13 @@ if [[ -f $HOOK_TEMPLATE ]]; then
   if (( HOOK_OK == 0 )); then
     echo "warning: checkout path or username contains characters an alpm hook cannot represent; cannot install the pacman rebuild hook. Hyprland upgrades will need a manual ./install.sh." >&2
   else
-    ensure_user_dir "$(/usr/bin/dirname "$HOOK_RENDERED")"
     # Render in memory and pipe stdout into `sudo install /dev/stdin`:
-    # never copy a user-writable staging file as root — a substituted
-    # hook there would execute as root on the next pacman transaction.
-    # HOOK_RENDERED is only the artifact for the manual no-sudo fallback
-    # below, published via temp+rename (publish_file refuses symlinks).
+    # never copy — or ask the user to copy — a persistent user-writable
+    # file as root; a substituted hook there would execute as root on the
+    # next pacman transaction. No rendered copy is kept on disk (the temp
+    # file below is only for the cmp check and is deleted). Without
+    # passwordless sudo, fall back to an interactive `sudo -v` prompt
+    # when run from a terminal; never to a root copy of a staged file.
     hook_text=$(/usr/bin/python3 - "$HOOK_TEMPLATE" "$OSK_USER" "$HOME" "$UID_SELF" "$DIR" <<'PY'
 import sys
 from pathlib import Path
@@ -326,21 +326,18 @@ if "@OSK_" in text:
 sys.stdout.write(text)
 PY
     )
-    hook_tmp=$(/usr/bin/mktemp "$(/usr/bin/dirname "$HOOK_RENDERED")/.hook.XXXXXX")
+    hook_tmp=$(/usr/bin/mktemp)
     printf '%s\n' "$hook_text" > "$hook_tmp"
-    publish_file "$hook_tmp" "$HOOK_RENDERED" 644
-    /usr/bin/rm -f -- "$hook_tmp"
-    if [[ -f $HOOK_DEST ]] && /usr/bin/cmp -s "$HOOK_RENDERED" "$HOOK_DEST"; then
+    if [[ -f $HOOK_DEST ]] && /usr/bin/cmp -s "$hook_tmp" "$HOOK_DEST"; then
       : # hook already installed for this checkout/user
-    elif [[ -x /usr/bin/sudo ]] && /usr/bin/sudo -n true 2>/dev/null; then
+    elif [[ -x /usr/bin/sudo ]] && { /usr/bin/sudo -n true 2>/dev/null || { [[ -t 0 && -t 1 ]] && /usr/bin/sudo -v; }; }; then
       /usr/bin/sudo /usr/bin/mkdir -p /etc/pacman.d/hooks
       printf '%s\n' "$hook_text" | /usr/bin/sudo /usr/bin/install -m 644 /dev/stdin "$HOOK_DEST"
     else
       echo "warning: cannot install $HOOK_DEST without root; Hyprland upgrades will not auto-rebuild the plugins." >&2
-      echo "run once:" >&2
-      echo "  sudo install -d -m 755 /etc/pacman.d/hooks" >&2
-      echo "  sudo install -m 644 \"$HOOK_RENDERED\" \"$HOOK_DEST\"" >&2
+      echo "re-run ./install.sh from a terminal to install it (it prompts for sudo once)." >&2
     fi
+    /usr/bin/rm -f -- "$hook_tmp"
   fi
 fi
 
