@@ -107,6 +107,22 @@ eq(track("hel"), { word: "hel", overflow: 0, suggest: true }, "short word still 
 eq(track("a".repeat(20)), { word: "a".repeat(20), overflow: 0, suggest: true }, "cap still suggests");
 eq(track("a".repeat(21)), { word: "a".repeat(20), overflow: 1, suggest: false }, "past the cap the strip hides");
 
+// Mirror of Osk.qml's focus fingerprint: a word stamped in one input
+// context must not commit in another (window/workspace/title switch).
+function fingerprint(ctx) {
+  return `${ctx.address}|${ctx.class}|${ctx.title}|${ctx.ws}`;
+}
+function contextMatches(stamped, current) {
+  return stamped !== "" && current !== "" && stamped === current;
+}
+const term = fingerprint({ address: "0x1", class: "ghostty", title: "shell", ws: "1" });
+const browser = fingerprint({ address: "0x2", class: "firefox", title: "Example", ws: "2" });
+eq(contextMatches(term, term), true, "same context commits");
+eq(contextMatches(term, browser), false, "window switch refuses");
+eq(contextMatches("", term), false, "unstamped word refuses");
+eq(contextMatches(term, ""), false, "unresolvable focus refuses");
+eq(contextMatches(term, fingerprint({ address: "0x1", class: "ghostty", title: "shell — vim", ws: "1" })), false, "title drift refuses (loses a suggestion, deletes nothing)");
+
 const t0 = Date.now();
 for (let i = 0; i < 200; i++)
   ctx.suggest("qu" + "a".repeat(i % 5), 3);

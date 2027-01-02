@@ -72,6 +72,40 @@ Item {
   // hide the strip until backspace catches up.
   property string currentWord: ""
   property int wordOverflow: 0
+  // Focus fingerprint stamped when the tracked word starts (address +
+  // class + title + workspace of the active toplevel). A suggestion
+  // commit deletes `currentWord` in whatever client is focused, so it
+  // must refuse — and clear the word — when the context moved since the
+  // prefix was typed. Title moves with tabs but also with typing in some
+  // clients; the address+class+workspace core catches window switches,
+  // and a title drift only loses a suggestion, never deletes wrongly.
+  property string wordContext: ""
+  readonly property string focusContext: {
+    var top = Hyprland.toplevels && Hyprland.toplevels.values
+      ? Hyprland.toplevels.values.find(function(w) { return w.wayland && w.wayland === ToplevelManager.activeToplevel })
+      : null
+    if (!top)
+      return ""
+    var ipc = top.lastIpcObject || {}
+    var ws = ipc.workspace && ipc.workspace.name !== undefined ? String(ipc.workspace.name)
+      : (top.workspace ? String(top.workspace.name || "") : "")
+    return String(ipc.address || "") + "|" + String(ipc.class || "") + "|" +
+           String(ipc.title || "") + "|" + ws
+  }
+
+  function clearTrackedWord() {
+    root.currentWord = ""
+    root.wordOverflow = 0
+    root.wordContext = ""
+    root.suggestions = []
+  }
+
+  // True when the tracked word was typed in the currently focused
+  // context. An unknown context (no toplevel resolvable) refuses.
+  function contextMatches() {
+    return root.wordContext !== "" && root.focusContext !== "" &&
+           root.wordContext === root.focusContext
+  }
   property var suggestions: []
   readonly property int predictWordCap: 20
   // Empty while suggestions are off, so the Loader does not parse a
@@ -129,8 +163,7 @@ Item {
     root.navCol = 6
     root.clampNav()
     root.updateNavActive()
-    root.currentWord = ""
-    root.wordOverflow = 0
+    root.clearTrackedWord()
     root.refreshSuggestions()
     send("MON") // re-check which screen carries the touch surface
     // The group may have changed while the overlay was closed; mirror it
@@ -146,8 +179,7 @@ Item {
 
   function hide() {
     root.opened = false
-    root.currentWord = ""
-    root.suggestions = []
+    root.clearTrackedWord()
     root.shift = false
     root.capsLock = false
     stopRepeat()
@@ -313,8 +345,6 @@ Item {
       predict: root.predict,
       predictWords: root.predictWords,
       predictLang: root.predictLang,
-      currentWord: root.currentWord,
-      suggestions: root.suggestions,
       predictAvailable: root.predictAvailable,
       gamepad: root.gamepad,
       gamepadMap: root.gamepadMap,
@@ -526,9 +556,7 @@ Item {
       return "err need on|off"
     root.predict = (v === "on" || v === "true" || v === "1")
     if (!root.predict) {
-      root.currentWord = ""
-      root.wordOverflow = 0
-      root.suggestions = []
+      root.clearTrackedWord()
     } else {
       root.refreshSuggestions()
     }
@@ -900,6 +928,17 @@ Item {
     }
   }
 
+  // A focus switch invalidates the tracked word: its prefix lives in the
+  // previous window now. Clear eagerly (cheaper than re-checking later,
+  // and the strip must not outlive its context).
+  Connections {
+    target: ToplevelManager
+    function onActiveToplevelChanged() {
+      if (root.currentWord.length > 0 || root.wordOverflow > 0)
+        root.clearTrackedWord()
+    }
+  }
+
   Connections {
     target: Hyprland
 
@@ -1187,8 +1226,7 @@ Item {
     if (!root.predictAvailable)
       return
     if (!root.isWordChar(ch)) {
-      root.currentWord = ""
-      root.wordOverflow = 0
+      root.clearTrackedWord()
       root.refreshSuggestions()
       return
     }
@@ -1196,6 +1234,14 @@ Item {
       root.wordOverflow++
       root.suggestions = []
       return
+    }
+    // First letter of a word stamps the input context it was typed in;
+    // a mismatch means the word belongs to a previous context.
+    if (root.currentWord.length === 0) {
+      root.wordContext = root.focusContext
+    } else if (!root.contextMatches()) {
+      root.clearTrackedWord()
+      root.wordContext = root.focusContext
     }
     root.currentWord += ch
     root.refreshSuggestions()
@@ -1217,8 +1263,7 @@ Item {
   function noteWordBoundary() {
     if (!root.predictAvailable)
       return
-    root.currentWord = ""
-    root.wordOverflow = 0
+    root.clearTrackedWord()
     root.refreshSuggestions()
   }
 
@@ -1264,6 +1309,13 @@ Item {
   function commitSuggestion(word) {
     if (!root.predictAvailable || typeof word !== "string" || root.wordOverflow > 0)
       return
+    // Root-cause guard: deleting the tracked prefix is only safe in the
+    // exact input context it was typed in. A focus/caret move since
+    // then means the strip is stale — drop it, touch nothing.
+    if (!root.contextMatches()) {
+      root.clearTrackedWord()
+      return
+    }
     if (root.suggestions.indexOf(word) < 0)
       return
     if (!root.isWordString(word) || word.length > 64)
@@ -1282,9 +1334,7 @@ Item {
     // new word in the client and in the tracker.
     send("KEY 57 1")
     send("KEY 57 0")
-    root.currentWord = ""
-    root.wordOverflow = 0
-    root.suggestions = []
+    root.clearTrackedWord()
   }
 
   function activate(k) {
@@ -1603,14 +1653,12 @@ Item {
   }
 
   onPredictSourceChanged: {
-    root.currentWord = ""
-    root.wordOverflow = 0
-    root.suggestions = []
+    root.clearTrackedWord()
   }
 
   onOpenedChanged: syncPanel()
   onPanelHChanged: syncPanel()
-  Component.onCompleted: { // rev39
+  Component.onCompleted: { // rev40
     // @@loaded@@
     root.startConfigLoad()
   }

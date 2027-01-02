@@ -50,6 +50,19 @@ assert Path("shell/ekollof.osk/Predict.wordfreq-LICENSE.txt").is_file()
 assert Path("shell/ekollof.osk/Predict.en-LICENSE.txt").is_file()
 print("ok - prediction strip wiring present")
 
+# Typed content must never leave through the settings IPC (#20536):
+# getState carries settings/diagnostics only, and a suggestion commit
+# requires the tracked word's input context to still match.
+state_fn = osk[osk.index("function getState()"):]
+state_fn = state_fn[:state_fn.index("\n  }\n")]
+for leaked in ("currentWord:", "suggestions:", "wordContext:"):
+    assert leaked not in state_fn, f"getState leaks typed content: {leaked}"
+for needle in ("predictWords:", "predictAvailable:"):
+    assert needle in state_fn, f"getState missing non-content diagnostic: {needle}"
+for needle in ("contextMatches", "clearTrackedWord", "onActiveToplevelChanged", "wordContext"):
+    assert needle in osk, f"Osk.qml missing context guard: {needle}"
+print("ok - getState carries no typed content; commit is context-guarded")
+
 hook = Path("pacman/99-omarchy-osk-rebuild.hook.in").read_text(encoding="utf-8")
 for token, value in (("@OSK_DIR@", "/home/test/src/omarchy-osk"),
                      ("@OSK_USER@", "testuser"), ("@OSK_HOME@", "/home/testuser"),
