@@ -33,6 +33,7 @@ Panel {
   property int dragSlop: 12
   property int longPress: 450
   property int keyHeight: 46
+  property bool predict: false
   property int scrollGain: 100
   property bool scrollAxisPx: false
   property bool touchSwallow: true
@@ -137,6 +138,8 @@ Panel {
       root.scrollAxisPx = !!cfg.scrollAxisPx
     if (cfg.touchSwallow !== undefined)
       root.touchSwallow = !!cfg.touchSwallow
+    if (cfg.predict !== undefined)
+      root.predict = !!cfg.predict
     if (cfg.gamepad !== undefined)
       root.gamepad = !!cfg.gamepad
     if (cfg.padActive !== undefined)
@@ -522,6 +525,20 @@ Panel {
         text: "Key repeat (hold any key)"
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
         fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+      }
+
+      Toggle {
+        visible: root.panelTab === "keyboard"
+        width: parent.width
+        label: "Word suggestions"
+        description: "Suggest completions while typing (English layouts)"
+        checked: root.predict
+        foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
+        fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+        onClicked: {
+          root.predict = !root.predict
+          root.callOsk("setPredict", root.predict ? "on" : "off")
+        }
       }
 
       Toggle {

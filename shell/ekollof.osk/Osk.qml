@@ -6,6 +6,18 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import "KeyboardLayout.js" as KeyboardLayout
+import "Predict.js" as PredictEn
+import "Predict.da.js" as PredictDa
+import "Predict.de.js" as PredictDe
+import "Predict.es.js" as PredictEs
+import "Predict.fr.js" as PredictFr
+import "Predict.it.js" as PredictIt
+import "Predict.nl.js" as PredictNl
+import "Predict.pt.js" as PredictPt
+import "Predict.sv.js" as PredictSv
+import "Predict.nb.js" as PredictNb
+import "Predict.fi.js" as PredictFi
+import "Predict.pl.js" as PredictPl
 
 // On-screen keyboard (wvkbd terminal layout) as an omarchy shell overlay.
 //
@@ -52,11 +64,33 @@ Item {
   property int scrollGain: 100        // two-finger scroll speed (percent)
   property bool scrollAxisPx: false   // true: axis value is pixels (terminals); false: Chromium-scaled
   property bool touchSwallow: true    // on: virtual pointer device; off: native touchscreen
+  property bool predict: false        // suggestion strip (English dictionary; off by default)
   property var grid: null             // letter grid from the plugin (ROWS)
   property string touchMonitor: ""    // monitor with the touch surface (plugin MON reply)
   property bool gamepad: true         // want: pad reader on (auto when a pad streams)
   property bool padActive: false      // have: plugin holds a streaming pad (push)
   property var gamepadMap: ({})       // allowlisted button/stick map (osk.json)
+
+  // Suggestion strip state: the word currently being typed (letters typed
+  // since the last space/enter/backspace-to-empty), tracked only in QML —
+  // the plugin never reads the focused client's text, so the strip can go
+  // stale if the user types with a physical keyboard while it is open.
+  property string currentWord: ""
+  property var suggestions: []
+  // layout (xkb code) -> dictionary module. English layouts share the
+  // FrequencyWords list; the rest map to their wordfreq small list.
+  readonly property var predictModules: ({
+    "us": PredictEn, "gb": PredictEn, "ie": PredictEn, "ca": PredictEn, "au": PredictEn,
+    "dk": PredictDa, "de": PredictDe, "at": PredictDe, "ch": PredictDe,
+    "es": PredictEs, "fr": PredictFr, "be": PredictFr, "it": PredictIt,
+    "nl": PredictNl, "lu": PredictNl, "pt": PredictPt, "br": PredictPt,
+    "sv": PredictSv, "se": PredictSv, "no": PredictNb, "nb": PredictNb,
+    "fi": PredictFi, "pl": PredictPl
+  })
+  readonly property string predictLang: (root.layout || "us").split("(")[0].split(",")[0].trim().toLowerCase()
+  readonly property var predictModule: root.predictModules[root.predictLang] || null
+  readonly property bool predictAvailable: root.predict && root.predictModule !== null
+  readonly property int predictWords: root.predictModule ? root.predictModule.wordCount() : 0
 
   // Active XKB group tracking: the keyboard named by the last activelayout
   // event, and whether a devices query is still owed.
@@ -78,7 +112,8 @@ Item {
   readonly property real keyScale: root.keyHeight / 46.0
   readonly property int keyLabelSize: Math.round(Style.space(20) * root.keyScale)
   readonly property int keyLabelSizeSmall: Math.round(Style.space(15) * root.keyScale)
-  readonly property int panelH: rowsCol.implicitHeight + Style.space(8) * 2
+  readonly property int panelH: rowsCol.implicitHeight + Style.space(8) * 2 +
+                                (root.predictAvailable && root.suggestions.length > 0 ? Style.space(30) + Style.space(3) : 0)
 
   function open(payloadJson) {
     if (root.opened)
@@ -97,6 +132,8 @@ Item {
     root.navCol = 6
     root.clampNav()
     root.updateNavActive()
+    root.currentWord = ""
+    root.refreshSuggestions()
     send("MON") // re-check which screen carries the touch surface
     // The group may have changed while the overlay was closed; mirror it
     // before the first grid is shown.
@@ -111,6 +148,8 @@ Item {
 
   function hide() {
     root.opened = false
+    root.currentWord = ""
+    root.suggestions = []
     root.shift = false
     root.capsLock = false
     stopRepeat()
@@ -194,13 +233,14 @@ Item {
     root.scrollGain = clampInt(cfg.scrollGain, 50, 200, 100)
     root.scrollAxisPx = cfg.scrollAxisPx !== undefined ? !!cfg.scrollAxisPx : false
     root.touchSwallow = cfg.touchSwallow !== undefined ? !!cfg.touchSwallow : true
+    root.predict = cfg.predict !== undefined ? !!cfg.predict : false
     root.gamepad = cfg.gamepad !== undefined ? !!cfg.gamepad : true
     root.gamepadMap = root.sanitizeGamepadMap(cfg.gamepadMap)
     root.cfgLoaded = true
     // persist on first run so the applet sees the LANG-derived default too
     if (!raw || !cfg.layout || cfg.repeat === undefined || cfg.flingDecay === undefined ||
         cfg.flingCap === undefined || cfg.touchSwallow === undefined ||
-        cfg.gamepad === undefined || cfg.gamepadMap === undefined ||
+        cfg.gamepad === undefined || cfg.gamepadMap === undefined || cfg.predict === undefined ||
         cfg.dragSlop === undefined || cfg.longPress === undefined ||
         cfg.scrollGain === undefined || cfg.scrollAxisPx === undefined ||
         cfg.keyHeight === undefined ||
@@ -229,6 +269,7 @@ Item {
       scrollGain: root.scrollGain,
       scrollAxisPx: root.scrollAxisPx,
       touchSwallow: root.touchSwallow,
+      predict: root.predict,
       gamepad: root.gamepad,
       gamepadMap: root.gamepadMap
     })
@@ -271,6 +312,12 @@ Item {
       scrollGain: root.scrollGain,
       scrollAxisPx: root.scrollAxisPx,
       touchSwallow: root.touchSwallow,
+      predict: root.predict,
+      predictWords: root.predictWords,
+      predictLang: root.predictLang,
+      currentWord: root.currentWord,
+      suggestions: root.suggestions,
+      predictAvailable: root.predictAvailable,
       gamepad: root.gamepad,
       gamepadMap: root.gamepadMap,
       padActive: root.padActive,
@@ -475,6 +522,21 @@ Item {
     return "ok"
   }
 
+  function setPredict(arg) {
+    const v = String(arg || "").trim().toLowerCase()
+    if (v !== "on" && v !== "off" && v !== "true" && v !== "false" && v !== "1" && v !== "0")
+      return "err need on|off"
+    root.predict = (v === "on" || v === "true" || v === "1")
+    if (!root.predict) {
+      root.currentWord = ""
+      root.suggestions = []
+    } else {
+      root.refreshSuggestions()
+    }
+    persistConfig()
+    return "ok"
+  }
+
   function setTouchSwallow(arg) {
     const v = String(arg || "").trim().toLowerCase()
     if (v !== "on" && v !== "off" && v !== "true" && v !== "false" && v !== "1" && v !== "0")
@@ -628,6 +690,10 @@ Item {
 
     function setTouchSwallow(on: string): string {
       return root.setTouchSwallow(on)
+    }
+
+    function setPredict(on: string): string {
+      return root.setPredict(on)
     }
 
     function setGamepad(on: string): string {
@@ -1004,9 +1070,25 @@ Item {
     repeatTimer.stop()
   }
 
+  // Qt's V4 regex returns false for \p{L}/\p{Lu} unicode property
+  // escapes, so letter tests use a portable ASCII+cased range check.
+  function isLetterChar(ch) {
+    if (!ch || ch.length !== 1)
+      return false
+    const c = ch.charCodeAt(0)
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c >= 0xC0
+  }
+
+  function isUpperChar(ch) {
+    if (!ch)
+      return false
+    const c = ch.charCodeAt(0)
+    return (c >= 65 && c <= 90) || (c >= 0xC0 && c <= 0xDE && c !== 0xD7)
+  }
+
   // caps lock shifts letters only; caps+shift gives lowercase (real caps)
   function resolveChar(k) {
-    const isLetter = /^\p{L}$/u.test(k.l || "")
+    const isLetter = root.isLetterChar(k.l || "")
     const wantUpper = k.s && (root.shift ? (root.capsLock ? false : true) : (root.capsLock && isLetter))
     if (wantUpper)
       return k.s
@@ -1035,8 +1117,13 @@ Item {
       if (code > 0) {
         send("KEY " + code + " 1")
         send("KEY " + code + " 0")
+        if (code === 14)
+          root.noteBackspace()
+        else if (code === 57 || code === 28)
+          root.noteWordBoundary()
       } else if (text !== "") {
         send("TEXT " + text)
+        root.noteChar(text)
       }
     }
   }
@@ -1061,15 +1148,85 @@ Item {
       root.shift = false
   }
 
+  // ---- suggestion strip ----------------------------------------------------
+  // The tracked word is QML-only state built from our own taps (the plugin
+  // injects into the focused client without reading it back). Letters
+  // extend it, space/enter end it, backspace trims it. Any other code key
+  // (arrows, Tab, Esc…) ends it too — the caret may have moved.
+  function noteChar(ch) {
+    if (!root.predictAvailable)
+      return
+    if (root.isLetterChar(ch))
+      root.currentWord += ch
+    else
+      root.currentWord = ""
+    root.refreshSuggestions()
+  }
+
+  function noteBackspace() {
+    if (!root.predictAvailable)
+      return
+    root.currentWord = root.currentWord.slice(0, -1)
+    root.refreshSuggestions()
+  }
+
+  function noteWordBoundary() {
+    if (!root.predictAvailable)
+      return
+    root.currentWord = ""
+    root.refreshSuggestions()
+  }
+
+  function refreshSuggestions() {
+    if (!root.predictAvailable || root.currentWord.length < 2) {
+      root.suggestions = []
+      return
+    }
+    // Fetch one extra so dropping the exact-word echo (which needs no
+    // commit) still leaves up to three real completions.
+    try {
+      var next = root.predictModule.suggest(root.currentWord, 4)
+      var lower = root.currentWord.toLowerCase()
+      next = next.filter(function(w) { return w.toLowerCase() !== lower })
+      root.suggestions = next.slice(0, 3)
+    } catch (e) {
+      root.loadError = "predict: " + e
+      root.suggestions = []
+    }
+  }
+
+  function commitSuggestion(word) {
+    if (!root.predictAvailable || !word)
+      return
+    const nuke = root.currentWord.length
+    for (let i = 0; i < nuke; i++) {
+      send("KEY 14 1")
+      send("KEY 14 0")
+    }
+    let text = word
+    if (root.currentWord.length > 0 && root.isUpperChar(root.currentWord[0]))
+      text = word[0].toUpperCase() + word.slice(1)
+    send("TEXT " + text)
+    root.currentWord = ""
+    root.suggestions = []
+  }
+
   function activate(k) {
     switch (k.t) {
-    case "char":
-      send("TEXT " + resolveChar(k))
+    case "char": {
+      const ch = resolveChar(k)
+      send("TEXT " + ch)
+      root.noteChar(ch)
       clearOneShot()
       break
+    }
     case "code":
       send("KEY " + k.c + " 1")
       send("KEY " + k.c + " 0")
+      if (k.c === 14)
+        root.noteBackspace()
+      else
+        root.noteWordBoundary()
       clearOneShot()
       break
     case "mod": {
@@ -1242,6 +1399,42 @@ Item {
         anchors.centerIn: parent
         spacing: Style.space(3)
 
+        // Suggestion strip: dictionary completions of the word being typed.
+        // Tapping one replaces the partial word (backspaces + TEXT).
+        Row {
+          visible: root.predictAvailable && root.suggestions.length > 0
+          spacing: Style.space(3)
+          width: kbdColumn.width - Style.space(8) * 2
+          height: visible ? Style.space(30) : 0
+
+          Repeater {
+            model: root.suggestions
+
+            Rectangle {
+              required property var modelData
+              width: (kbdColumn.width - Style.space(8) * 2 - 2 * Style.space(3)) / 3
+              height: Style.space(30)
+              radius: Style.space(5)
+              color: Qt.alpha(Commons.Color.bar.text, 0.10)
+
+              Text {
+                anchors.centerIn: parent
+                text: parent.modelData
+                color: Commons.Color.bar.text
+                font.family: Style.fontFamily
+                font.pixelSize: root.keyLabelSizeSmall
+                elide: Text.ElideRight
+                width: parent.width - Style.space(8)
+                horizontalAlignment: Text.AlignHCenter
+              }
+
+              TapHandler {
+                onTapped: root.commitSuggestion(parent.modelData)
+              }
+            }
+          }
+        }
+
         Repeater {
           model: KeyboardLayout.rows(root.currentLayer, root.grid)
 
@@ -1324,7 +1517,7 @@ Item {
 
   onOpenedChanged: syncPanel()
   onPanelHChanged: syncPanel()
-  Component.onCompleted: { // rev29
+  Component.onCompleted: { // rev37
     // @@loaded@@
     root.startConfigLoad()
   }

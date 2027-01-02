@@ -28,6 +28,22 @@ PY
 /usr/bin/python3 - <<'PY'
 from pathlib import Path
 
+# Prediction: the wordlists must be present, the strip must be wired into
+# Osk.qml, and no root-staged copy of a dictionary may sneak back in.
+for name in ("Predict.js", "Predict.da.js", "Predict.de.js", "Predict.es.js",
+             "Predict.fr.js", "Predict.it.js", "Predict.nl.js", "Predict.pt.js",
+             "Predict.sv.js", "Predict.nb.js", "Predict.fi.js", "Predict.pl.js"):
+    p = Path("shell/ekollof.osk", name)
+    assert p.is_file(), f"{name} missing"
+    assert "var words" in p.read_text(encoding="utf-8"), f"{name} malformed"
+osk = Path("shell/ekollof.osk/Osk.qml").read_text(encoding="utf-8")
+for needle in ('import "Predict.js" as PredictEn', 'import "Predict.da.js" as PredictDa',
+               "commitSuggestion", "setPredict", "predictModules"):
+    assert needle in osk, f"Osk.qml missing prediction wiring: {needle}"
+assert Path("shell/ekollof.osk/Predict.wordfreq-LICENSE.txt").is_file()
+assert Path("shell/ekollof.osk/Predict.en-LICENSE.txt").is_file()
+print("ok - prediction strip wiring present")
+
 hook = Path("pacman/99-omarchy-osk-rebuild.hook.in").read_text(encoding="utf-8")
 for token, value in (("@OSK_DIR@", "/home/test/src/omarchy-osk"),
                      ("@OSK_USER@", "testuser"), ("@OSK_HOME@", "/home/testuser"),
@@ -79,5 +95,12 @@ echo "ok - install.sh rejects unknown flags before building"
 echo "ok - osk-toggle.sh syntax"
 
 /usr/bin/python3 tests/osk-json-test.py
+
+if command -v node >/dev/null 2>&1; then
+  node tests/predict-test.js
+  echo "ok - predict suggestion tests"
+else
+  echo "skip - node not found; predict tests not run"
+fi
 
 echo "ok - portable tests passed"

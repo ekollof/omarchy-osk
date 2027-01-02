@@ -121,9 +121,21 @@ fingers = hyprgrass workspace gestures. On-screen keys: hold
 backspace/arrows (or any key) for auto-repeat; sticky Ctrl/Alt/Super and
 one-shot shift behave phone-style.
 
+An optional **suggestion strip** can appear above the keys: it tracks the
+word being typed and offers the most frequent dictionary completions;
+tapping one replaces the partial word. Enable it in the bar applet
+("Word suggestions") or with `omarchy-shell ekollof.osk setPredict on`.
+Dictionaries ship for English (`us`, `gb`, `ie`, `ca`, `au`) and the
+wordfreq small lists for Danish, German, Spanish, French, Italian,
+Dutch, Portuguese, Swedish, Norwegian Bokmål, Finnish and Polish
+(mapped from the usual xkb codes, e.g. `dk`, `de`/`at`/`ch`, `se`/`sv`);
+other layouts simply show no strip. The tracked word is built purely
+from our own taps, so the strip can go stale if you also type with a
+physical keyboard while it is open.
+
 Settings live in `~/.config/omarchy/osk.json` (layout, repeat, fling,
-pointer slop/long-press, touch swallow) and are editable from the bar
-applet or the IPC:
+pointer slop/long-press, touch swallow, word suggestions) and are editable
+from the bar applet or the IPC:
 
 ```bash
 omarchy-shell ekollof.osk getState
