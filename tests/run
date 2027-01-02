@@ -53,6 +53,18 @@ assert 'install -m 644 /dev/stdin "$HOOK_DEST"' in install_sh
 assert "HOOK_RENDERED" not in install_sh
 assert "/usr/bin/sudo -v" in install_sh
 print("ok - pacman hook is piped to sudo install, never staged")
+
+# A rebuild publishes new .so files but the running compositor keeps the
+# old inodes mapped; both locally-built plugins must be live-remapped
+# (unload by path + load + config reload so the hyprgrass bind registers)
+# or the edge swipe silently dies until the next session.
+for needle in (
+    'GRASS_LOCAL_BUILT=1',
+    '/usr/bin/hyprctl plugin load "$GRASS_SO"',
+    '/usr/bin/hyprctl plugin unload "$GRASS_SO"',
+):
+    assert needle in install_sh, f"install.sh missing hyprgrass live-remap: {needle}"
+print("ok - hyprgrass is live-remapped on rebuild")
 PY
 
 /usr/bin/bash -n install.sh

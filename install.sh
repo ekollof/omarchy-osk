@@ -234,6 +234,8 @@ fi
 # 3. Build the vendored hyprgrass (edge-swipe gesture) the same way: upstream
 # horriblename/hyprgrass + wf-touch, pinned in docs/PINS.md (no git clone).
 # Skip when hyprpm manages it instead. glm must already be installed.
+GRASS_SO="$HOME/.local/share/hyprland/plugins/hyprgrass.so"
+GRASS_LOCAL_BUILT=0
 if (( HYPRGRASS_MANAGED )); then
   echo "hyprgrass is hyprpm-managed: skipping the vendored build (rebuild with: hyprpm update)."
 else
@@ -242,22 +244,36 @@ else
     echo "warning: glm missing (pacman -Q glm); skipping vendored hyprgrass. Install glm and re-run." >&2
   else
     meson_build "$GRASS_DIR" "$GRASS_DIR/build"
-    publish_file "$GRASS_DIR/build/src/libhyprgrass.so" \
-      "$HOME/.local/share/hyprland/plugins/hyprgrass.so" 644
+    publish_file "$GRASS_DIR/build/src/libhyprgrass.so" "$GRASS_SO" 644
+    GRASS_LOCAL_BUILT=1
   fi
 fi
 
 # Rebuild-only mode (pacman hook): the .so files above are the whole job.
 # Never load into a mismatched running compositor (LIVE_LOAD=0 after an
-# upgrade); when versions match, remap hypr-osk like the full install does.
-# hyprgrass is not live-loaded here, same as the full install.
+# upgrade); when versions match, remap both locally-built plugins like the
+# full install does. hyprgrass must be remapped too: publishing a new
+# hyprgrass.so replaces the file on disk but leaves the running compositor
+# with the old inode mapped (or unloaded entirely) — the edge swipe then
+# silently stops working until the next session.
 if (( REBUILD_PLUGINS )); then
   echo "omarchy-osk compositor plugins rebuilt for Hyprland ${HYPRLAND_VERSION:-unknown}."
   if [[ "$LIVE_LOAD" == 0 ]]; then
     echo "Running compositor is ${RUNNING_HYPRLAND_VERSION:-unknown}: rebuilt plugins load at the next Hyprland session (reboot or log out/in)."
-  elif [[ "$OSK_LOCAL_BUILT" == 1 && -x /usr/bin/hyprctl ]]; then
-    /usr/bin/hyprctl plugin unload "$OSK_SO" >/dev/null 2>&1 || true
-    /usr/bin/hyprctl plugin load "$OSK_SO" >/dev/null 2>&1 || true
+  elif [[ -x /usr/bin/hyprctl ]]; then
+    if [[ "$GRASS_LOCAL_BUILT" == 1 ]]; then
+      /usr/bin/hyprctl plugin unload "$GRASS_SO" >/dev/null 2>&1 || true
+      /usr/bin/hyprctl plugin load "$GRASS_SO" >/dev/null 2>&1 || true
+    fi
+    if [[ "$OSK_LOCAL_BUILT" == 1 ]]; then
+      /usr/bin/hyprctl plugin unload "$OSK_SO" >/dev/null 2>&1 || true
+      /usr/bin/hyprctl plugin load "$OSK_SO" >/dev/null 2>&1 || true
+    fi
+    if [[ "$GRASS_LOCAL_BUILT" == 1 ]]; then
+      # Re-run osk.lua so the hyprgrass edge bind registers against the
+      # freshly loaded plugin (no-op if it was already loaded).
+      /usr/bin/hyprctl reload >/dev/null 2>&1 || true
+    fi
   fi
   exit 0
 fi
@@ -506,9 +522,21 @@ fi
 # mapped). Unload by full path, then load the copy we just installed —
 # only when this script built that copy (hyprpm-managed machines rebuild
 # with `hyprpm update`) and the running compositor matches the headers.
-if [[ "$OSK_LOCAL_BUILT" == 1 && "$LIVE_LOAD" == 1 && -x /usr/bin/hyprctl ]]; then
-  /usr/bin/hyprctl plugin unload "$OSK_SO" >/dev/null 2>&1 || true
-  /usr/bin/hyprctl plugin load "$OSK_SO" >/dev/null 2>&1 || true
+# The hyprctl reload above already re-ran osk.lua; loading hyprgrass here
+# after that reload means its edge bind registers on the next config
+# reload, so reload once more when we (re)loaded it.
+if [[ "$LIVE_LOAD" == 1 && -x /usr/bin/hyprctl ]]; then
+  if [[ "$GRASS_LOCAL_BUILT" == 1 ]]; then
+    /usr/bin/hyprctl plugin unload "$GRASS_SO" >/dev/null 2>&1 || true
+    /usr/bin/hyprctl plugin load "$GRASS_SO" >/dev/null 2>&1 || true
+  fi
+  if [[ "$OSK_LOCAL_BUILT" == 1 ]]; then
+    /usr/bin/hyprctl plugin unload "$OSK_SO" >/dev/null 2>&1 || true
+    /usr/bin/hyprctl plugin load "$OSK_SO" >/dev/null 2>&1 || true
+  fi
+  if [[ "$GRASS_LOCAL_BUILT" == 1 ]]; then
+    /usr/bin/hyprctl reload >/dev/null 2>&1 || true
+  fi
 fi
 
 # Copying QML fires omarchy-shell's plugin watcher (hot-reload) in the same
@@ -531,7 +559,7 @@ elif [[ -x /usr/bin/hyprctl ]]; then
   fi
   if /usr/bin/hyprctl plugin list | /usr/bin/grep -q hyprgrass; then
     echo "hyprgrass: loaded"
-  else
-    echo "hyprgrass: built and deployed; loads at next session (or: /usr/bin/hyprctl plugin load $HOME/.local/share/hyprland/plugins/hyprgrass.so)"
+  elif (( GRASS_LOCAL_BUILT )); then
+    echo "hyprgrass: built and deployed; NOT loaded (log out/in, or: /usr/bin/hyprctl plugin load $GRASS_SO)"
   fi
 fi
