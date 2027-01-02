@@ -6,18 +6,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import "KeyboardLayout.js" as KeyboardLayout
-import "Predict.js" as PredictEn
-import "Predict.da.js" as PredictDa
-import "Predict.de.js" as PredictDe
-import "Predict.es.js" as PredictEs
-import "Predict.fr.js" as PredictFr
-import "Predict.it.js" as PredictIt
-import "Predict.nl.js" as PredictNl
-import "Predict.pt.js" as PredictPt
-import "Predict.sv.js" as PredictSv
-import "Predict.nb.js" as PredictNb
-import "Predict.fi.js" as PredictFi
-import "Predict.pl.js" as PredictPl
+import "PredictMap.js" as PredictMap
 
 // On-screen keyboard (wvkbd terminal layout) as an omarchy shell overlay.
 //
@@ -64,7 +53,7 @@ Item {
   property int scrollGain: 100        // two-finger scroll speed (percent)
   property bool scrollAxisPx: false   // true: axis value is pixels (terminals); false: Chromium-scaled
   property bool touchSwallow: true    // on: virtual pointer device; off: native touchscreen
-  property bool predict: false        // suggestion strip (English dictionary; off by default)
+  property bool predict: false        // suggestion strip (off by default; one dictionary, loaded on demand)
   property var grid: null             // letter grid from the plugin (ROWS)
   property string touchMonitor: ""    // monitor with the touch surface (plugin MON reply)
   property bool gamepad: true         // want: pad reader on (auto when a pad streams)
@@ -75,22 +64,30 @@ Item {
   // since the last space/enter/backspace-to-empty), tracked only in QML —
   // the plugin never reads the focused client's text, so the strip can go
   // stale if the user types with a physical keyboard while it is open.
+  // predictWordCap is the most letters we will delete to commit a
+  // suggestion. Each letter is KEY down+up, plus one TEXT and a space
+  // (KEY 57 down+up): the compositor ring holds 64 commands and drops
+  // the rest, so a longer tracked word could erase the prefix and lose
+  // the replacement. Past the cap we count extras in wordOverflow and
+  // hide the strip until backspace catches up.
   property string currentWord: ""
+  property int wordOverflow: 0
   property var suggestions: []
-  // layout (xkb code) -> dictionary module. English layouts share the
-  // FrequencyWords list; the rest map to their wordfreq small list.
-  readonly property var predictModules: ({
-    "us": PredictEn, "gb": PredictEn, "ie": PredictEn, "ca": PredictEn, "au": PredictEn,
-    "dk": PredictDa, "de": PredictDe, "at": PredictDe, "ch": PredictDe,
-    "es": PredictEs, "fr": PredictFr, "be": PredictFr, "it": PredictIt,
-    "nl": PredictNl, "lu": PredictNl, "pt": PredictPt, "br": PredictPt,
-    "sv": PredictSv, "se": PredictSv, "no": PredictNb, "nb": PredictNb,
-    "fi": PredictFi, "pl": PredictPl
-  })
-  readonly property string predictLang: (root.layout || "us").split("(")[0].split(",")[0].trim().toLowerCase()
-  readonly property var predictModule: root.predictModules[root.predictLang] || null
-  readonly property bool predictAvailable: root.predict && root.predictModule !== null
-  readonly property int predictWords: root.predictModule ? root.predictModule.wordCount() : 0
+  readonly property int predictWordCap: 20
+  // Empty while suggestions are off, so the Loader does not parse a
+  // word list into the keepLoaded shell. PredictMap picks the file from
+  // the xkb layout, including variants that change language (ca, ch).
+  readonly property string predictSource: root.predict ? PredictMap.fileFor(root.layout) : ""
+  readonly property string predictLang: {
+    const src = PredictMap.fileFor(root.layout)
+    const slash = src.lastIndexOf("/")
+    const dot = src.lastIndexOf(".")
+    if (slash < 0 || dot < 0)
+      return ""
+    return src.slice(slash + 1, dot)
+  }
+  readonly property bool predictAvailable: root.predict && predictLoader.item !== null
+  readonly property int predictWords: predictLoader.item ? predictLoader.item.wordCount() : 0
 
   // Active XKB group tracking: the keyboard named by the last activelayout
   // event, and whether a devices query is still owed.
@@ -133,6 +130,7 @@ Item {
     root.clampNav()
     root.updateNavActive()
     root.currentWord = ""
+    root.wordOverflow = 0
     root.refreshSuggestions()
     send("MON") // re-check which screen carries the touch surface
     // The group may have changed while the overlay was closed; mirror it
@@ -529,6 +527,7 @@ Item {
     root.predict = (v === "on" || v === "true" || v === "1")
     if (!root.predict) {
       root.currentWord = ""
+      root.wordOverflow = 0
       root.suggestions = []
     } else {
       root.refreshSuggestions()
@@ -1079,6 +1078,37 @@ Item {
     return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c >= 0xC0
   }
 
+  // Letters a dictionary can contain. Narrower than isLetterChar, which
+  // also treats Cyrillic and symbols as letters so caps lock still works
+  // on layouts with no word list. × and ÷ sit inside Latin-1 and are not
+  // letters. A suggestion is rejected unless every character passes this,
+  // so a word list cannot smuggle a newline (the plugin turns \\n in TEXT
+  // into Enter) or a second socket command.
+  function isWordChar(ch) {
+    if (!ch || ch.length !== 1)
+      return false
+    const c = ch.charCodeAt(0)
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122))
+      return true
+    if (c === 0xD7 || c === 0xF7)
+      return false
+    if (c >= 0xC0 && c <= 0x024F)
+      return true
+    if (c >= 0x1E00 && c <= 0x1EFF)
+      return true
+    return false
+  }
+
+  function isWordString(s) {
+    if (!s)
+      return false
+    for (let i = 0; i < s.length; i++) {
+      if (!root.isWordChar(s[i]))
+        return false
+    }
+    return true
+  }
+
   function isUpperChar(ch) {
     if (!ch)
       return false
@@ -1156,16 +1186,30 @@ Item {
   function noteChar(ch) {
     if (!root.predictAvailable)
       return
-    if (root.isLetterChar(ch))
-      root.currentWord += ch
-    else
+    if (!root.isWordChar(ch)) {
       root.currentWord = ""
+      root.wordOverflow = 0
+      root.refreshSuggestions()
+      return
+    }
+    if (root.wordOverflow > 0 || root.currentWord.length >= root.predictWordCap) {
+      root.wordOverflow++
+      root.suggestions = []
+      return
+    }
+    root.currentWord += ch
     root.refreshSuggestions()
   }
 
   function noteBackspace() {
     if (!root.predictAvailable)
       return
+    if (root.wordOverflow > 0) {
+      root.wordOverflow--
+      if (root.wordOverflow === 0)
+        root.refreshSuggestions()
+      return
+    }
     root.currentWord = root.currentWord.slice(0, -1)
     root.refreshSuggestions()
   }
@@ -1174,20 +1218,23 @@ Item {
     if (!root.predictAvailable)
       return
     root.currentWord = ""
+    root.wordOverflow = 0
     root.refreshSuggestions()
   }
 
   function refreshSuggestions() {
-    if (!root.predictAvailable || root.currentWord.length < 2) {
+    const mod = predictLoader.item
+    if (!root.predictAvailable || !mod || root.wordOverflow > 0 ||
+        root.currentWord.length < 2 || root.currentWord.length > root.predictWordCap) {
       root.suggestions = []
       return
     }
     // Fetch one extra so dropping the exact-word echo (which needs no
     // commit) still leaves up to three real completions.
     try {
-      var next = root.predictModule.suggest(root.currentWord, 4)
+      var next = mod.suggest(root.currentWord, 4)
       var lower = root.currentWord.toLowerCase()
-      next = next.filter(function(w) { return w.toLowerCase() !== lower })
+      next = next.filter(function(w) { return String(w).toLowerCase() !== lower })
       root.suggestions = next.slice(0, 3)
     } catch (e) {
       root.loadError = "predict: " + e
@@ -1195,19 +1242,48 @@ Item {
     }
   }
 
+  // One leading capital capitalises the suggestion. A prefix that is
+  // entirely uppercase (and longer than one letter) commits in capitals.
+  function applyCase(typed, word) {
+    if (!typed || !word)
+      return word
+    var allUpper = typed.length > 1
+    for (var i = 0; i < typed.length; i++) {
+      if (!root.isUpperChar(typed[i])) {
+        allUpper = false
+        break
+      }
+    }
+    if (allUpper)
+      return word.toUpperCase()
+    if (root.isUpperChar(typed[0]))
+      return word.charAt(0).toUpperCase() + word.slice(1)
+    return word
+  }
+
   function commitSuggestion(word) {
-    if (!root.predictAvailable || !word)
+    if (!root.predictAvailable || typeof word !== "string" || root.wordOverflow > 0)
       return
+    if (root.suggestions.indexOf(word) < 0)
+      return
+    if (!root.isWordString(word) || word.length > 64)
+      return
+    const text = root.applyCase(root.currentWord, word)
+    if (!root.isWordString(text) || text.length > 80)
+      return
+    root.stopRepeat()
     const nuke = root.currentWord.length
     for (let i = 0; i < nuke; i++) {
       send("KEY 14 1")
       send("KEY 14 0")
     }
-    let text = word
-    if (root.currentWord.length > 0 && root.isUpperChar(root.currentWord[0]))
-      text = word[0].toUpperCase() + word.slice(1)
     send("TEXT " + text)
+    // Same key as the space bar (evdev 57), so the next letter starts a
+    // new word in the client and in the tracker.
+    send("KEY 57 1")
+    send("KEY 57 0")
     root.currentWord = ""
+    root.wordOverflow = 0
     root.suggestions = []
   }
 
@@ -1400,7 +1476,7 @@ Item {
         spacing: Style.space(3)
 
         // Suggestion strip: dictionary completions of the word being typed.
-        // Tapping one replaces the partial word (backspaces + TEXT).
+        // Tapping one replaces the partial word and types a trailing space.
         Row {
           visible: root.predictAvailable && root.suggestions.length > 0
           spacing: Style.space(3)
@@ -1515,9 +1591,26 @@ Item {
     }
   }
 
+  // One dictionary at a time, and only while suggestions are enabled.
+  // Destroying the Loader drops that list; the other languages are
+  // never parsed.
+  Loader {
+    id: predictLoader
+    active: root.predictSource !== ""
+    asynchronous: false
+    source: root.predictSource
+    onLoaded: root.refreshSuggestions()
+  }
+
+  onPredictSourceChanged: {
+    root.currentWord = ""
+    root.wordOverflow = 0
+    root.suggestions = []
+  }
+
   onOpenedChanged: syncPanel()
   onPanelHChanged: syncPanel()
-  Component.onCompleted: { // rev37
+  Component.onCompleted: { // rev39
     // @@loaded@@
     root.startConfigLoad()
   }

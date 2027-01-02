@@ -123,15 +123,19 @@ one-shot shift behave phone-style.
 
 An optional **suggestion strip** can appear above the keys: it tracks the
 word being typed and offers the most frequent dictionary completions;
-tapping one replaces the partial word. Enable it in the bar applet
+tapping one replaces the partial word and types a space after it (a
+leading capital is kept, and an all-caps prefix commits in capitals). Enable it in the bar applet
 ("Word suggestions") or with `omarchy-shell ekollof.osk setPredict on`.
-Dictionaries ship for English (`us`, `gb`, `ie`, `ca`, `au`) and the
-wordfreq small lists for Danish, German, Spanish, French, Italian,
-Dutch, Portuguese, Swedish, Norwegian Bokmål, Finnish and Polish
-(mapped from the usual xkb codes, e.g. `dk`, `de`/`at`/`ch`, `se`/`sv`);
-other layouts simply show no strip. The tracked word is built purely
-from our own taps, so the strip can go stale if you also type with a
-physical keyboard while it is open.
+The word list for the active layout is loaded only while suggestions are
+on. Dictionaries ship for English and the wordfreq small lists for
+Danish, German, Spanish, French, Italian, Dutch, Portuguese, Swedish,
+Norwegian Bokmål, Finnish and Polish, chosen from the xkb layout
+including variants that change language (`ca` is French, `ca(eng)` is
+English, `ch(fr)` is French). Layouts and variants with no list simply
+show no strip. The tracked word is built purely from our own taps, so
+the strip can go stale if you also type with a physical keyboard while
+it is open. Words longer than 20 letters stop offering completions, so
+accepting one cannot overflow the compositor command queue.
 
 Settings live in `~/.config/omarchy/osk.json` (layout, repeat, fling,
 pointer slop/long-press, touch swallow, word suggestions) and are editable
@@ -259,3 +263,10 @@ checklist in `AGENTS.md`.
 MIT for this repo's code (`LICENSE`). Vendored hyprgrass keeps its upstream
 BSD license (`vendor/hyprgrass-0.57/LICENSE`); wf-touch is MIT
 (`vendor/hyprgrass-0.57/subprojects/wf-touch/LICENSE`).
+
+The suggestion dictionaries are third-party data, not MIT. English
+(`shell/ekollof.osk/Predict.js`) is from hermitdave/FrequencyWords, MIT
+(`Predict.en-LICENSE.txt`). The other lists are derived from wordfreq
+"small" lists and stay under CC BY-SA 4.0
+(`Predict.wordfreq-LICENSE.txt`); that license is not changed by shipping
+them next to MIT code.

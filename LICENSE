@@ -24,3 +24,9 @@ SOFTWARE.
 
 The vendored hyprgrass tree (vendor/hyprgrass-0.57/) retains its upstream BSD
 license; see vendor/hyprgrass-0.57/LICENSE.
+
+The suggestion word lists are not covered by the MIT license above.
+shell/ekollof.osk/Predict.js is derived from hermitdave/FrequencyWords
+(MIT; see shell/ekollof.osk/Predict.en-LICENSE.txt). The Predict.<lang>.js
+lists are derived from the wordfreq "small" lists and remain under
+CC BY-SA 4.0 (see shell/ekollof.osk/Predict.wordfreq-LICENSE.txt).

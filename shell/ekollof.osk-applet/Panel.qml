@@ -531,7 +531,7 @@ Panel {
         visible: root.panelTab === "keyboard"
         width: parent.width
         label: "Word suggestions"
-        description: "Suggest completions while typing (English layouts)"
+        description: "Suggest completions while typing. Loads the word list for this layout"
         checked: root.predict
         foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
         fontFamily: root.bar ? root.bar.fontFamily : Style.font.family

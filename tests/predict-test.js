@@ -30,7 +30,11 @@ eq(ctx.suggest("t", 3), [], "single char suggests nothing");
 eq(ctx.suggest("xyzq", 3), [], "unknown prefix suggests nothing");
 eq(ctx.has("hello"), true, "has(hello)");
 eq(ctx.has("HELLO"), true, "has is case-insensitive");
+eq(ctx.has("hell"), true, "has finds a word a longer one outranks");
+eq(ctx.has("an"), true, "has(an) is not the first completion");
 eq(ctx.has("xyzq"), false, "has(xyzq)");
+eq(ctx.suggest("th\n", 3), [], "newline prefix suggests nothing");
+eq(ctx.suggest("th ", 3), [], "space prefix suggests nothing");
 if (!(ctx.wordCount() > 40000)) {
   console.error(`FAIL wordCount too small: ${ctx.wordCount()}`);
   process.exit(1);
@@ -54,14 +58,54 @@ eq(stripSuggestions("h"), [], "one char suggests nothing");
 
 // Mirror of Osk.qml commitSuggestion()'s casing: a typed leading capital
 // carries over to the committed word; all-lowercase stays lowercase.
+// Mirror of Osk.qml applyCase(): one leading capital capitalises the
+// suggestion; an all-uppercase prefix longer than one letter commits
+// in capitals.
+function isUpperChar(ch) {
+  if (!ch)
+    return false;
+  const c = ch.charCodeAt(0);
+  return (c >= 65 && c <= 90) || (c >= 0xC0 && c <= 0xDE && c !== 0xD7);
+}
 function commitText(currentWord, word) {
-  if (currentWord.length > 0 && /^\p{Lu}/u.test(currentWord))
+  if (!currentWord || !word)
+    return word;
+  let allUpper = currentWord.length > 1;
+  for (let i = 0; i < currentWord.length; i++) {
+    if (!isUpperChar(currentWord[i])) {
+      allUpper = false;
+      break;
+    }
+  }
+  if (allUpper)
+    return word.toUpperCase();
+  if (isUpperChar(currentWord[0]))
     return word[0].toUpperCase() + word.slice(1);
   return word;
 }
 eq(commitText("Hel", "hello"), "Hello", "typed capital carries to commit");
 eq(commitText("hel", "hello"), "hello", "lowercase commit stays lowercase");
+eq(commitText("HEL", "hello"), "HELLO", "all-caps prefix commits in capitals");
+eq(commitText("H", "hello"), "Hello", "a single capital does not shout the word");
 eq(stripSuggestions("Hel"), ["help", "hello", "hell"], "capitalised prefix still suggests");
+
+// Mirror of the ring cap: the compositor queue is 64 commands and drops
+// on overflow. 20 letters is 40 KEY events plus one TEXT.
+const WORD_CAP = 20;
+function track(chars) {
+  let word = "";
+  let overflow = 0;
+  for (const ch of chars) {
+    if (overflow > 0 || word.length >= WORD_CAP)
+      overflow++;
+    else
+      word += ch;
+  }
+  return { word, overflow, suggest: overflow === 0 && word.length >= 2 && word.length <= WORD_CAP };
+}
+eq(track("hel"), { word: "hel", overflow: 0, suggest: true }, "short word still suggests");
+eq(track("a".repeat(20)), { word: "a".repeat(20), overflow: 0, suggest: true }, "cap still suggests");
+eq(track("a".repeat(21)), { word: "a".repeat(20), overflow: 1, suggest: false }, "past the cap the strip hides");
 
 const t0 = Date.now();
 for (let i = 0; i < 200; i++)
@@ -98,4 +142,33 @@ if (da.suggest("æb", 3).length === 0) {
 }
 const de = loadLang("de");
 eq(de.suggest("un", 3)[0], "und", "de top completion");
+eq(de.has("und"), true, "de has(und)");
+if (de.suggest("straße", 3).length === 0 && de.suggest("str", 3).length === 0) {
+  console.error("FAIL de str-prefix suggests nothing");
+  process.exit(1);
+}
 console.log(`predict lang tests passed (da ${da.wordCount()} words, de ${de.wordCount()} words)`);
+
+const map = {};
+vm.createContext(map);
+vm.runInContext(
+  fs.readFileSync(path.join(__dirname, "..", "shell", "ekollof.osk", "PredictMap.js"), "utf8"),
+  map
+);
+eq(map.fileFor("us"), "predict/en.qml", "us → english");
+eq(map.fileFor("dk"), "predict/da.qml", "dk → danish");
+eq(map.fileFor("ca"), "predict/fr.qml", "ca default is French (Canada)");
+eq(map.fileFor("ca(eng)"), "predict/en.qml", "ca(eng) is English");
+eq(map.fileFor("ca(ike)"), "", "Inuktitut gets no strip");
+eq(map.fileFor("ch"), "predict/de.qml", "ch default is German");
+eq(map.fileFor("ch(fr)"), "predict/fr.qml", "Swiss French");
+eq(map.fileFor("ch(fr_mac)"), "predict/fr.qml", "Swiss French mac");
+eq(map.fileFor("de(pl)"), "predict/pl.qml", "Polish on a German layout");
+eq(map.fileFor("de(tr)"), "", "Turkish gets no strip");
+eq(map.fileFor("de(ro)"), "", "Romanian variant gets no strip");
+eq(map.fileFor("lu"), "", "no xkb layout lu");
+eq(map.fileFor("ru"), "", "no dictionary");
+eq(map.fileFor("gb(pl)"), "predict/pl.qml", "Polish on a UK layout");
+eq(map.fileFor("se(rus)"), "", "Russian variant gets no strip");
+eq(map.fileFor(""), "", "empty layout");
+console.log("predict layout map passed");

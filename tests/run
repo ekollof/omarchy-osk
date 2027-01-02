@@ -37,9 +37,15 @@ for name in ("Predict.js", "Predict.da.js", "Predict.de.js", "Predict.es.js",
     assert p.is_file(), f"{name} missing"
     assert "var words" in p.read_text(encoding="utf-8"), f"{name} malformed"
 osk = Path("shell/ekollof.osk/Osk.qml").read_text(encoding="utf-8")
-for needle in ('import "Predict.js" as PredictEn', 'import "Predict.da.js" as PredictDa',
-               "commitSuggestion", "setPredict", "predictModules"):
+for needle in ('import "PredictMap.js" as PredictMap', "commitSuggestion", "setPredict",
+               "predictWordCap", "id: predictLoader", 'send("KEY 57 1")'):
     assert needle in osk, f"Osk.qml missing prediction wiring: {needle}"
+# The keepLoaded overlay must not import every word list at parse time.
+for banned in ('import "Predict.js"', 'import "Predict.da.js"', "predictModules"):
+    assert banned not in osk, f"Osk.qml eagerly imports dictionaries: {banned}"
+for host in ("en", "da", "de", "es", "fr", "it", "nl", "pt", "sv", "nb", "fi", "pl"):
+    host_path = Path("shell/ekollof.osk/predict", f"{host}.qml")
+    assert host_path.is_file(), f"missing dictionary host {host_path}"
 assert Path("shell/ekollof.osk/Predict.wordfreq-LICENSE.txt").is_file()
 assert Path("shell/ekollof.osk/Predict.en-LICENSE.txt").is_file()
 print("ok - prediction strip wiring present")
