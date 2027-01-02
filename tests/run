@@ -63,6 +63,16 @@ for needle in ("contextMatches", "clearTrackedWord", "onActiveToplevelChanged", 
     assert needle in osk, f"Osk.qml missing context guard: {needle}"
 print("ok - getState carries no typed content; commit is context-guarded")
 
+# Acceptance must be non-destructive (#20536 re-review): no KEY 14
+# (backspace) may be sent from commitSuggestion. The compositor plugin
+# cannot verify caret/field, so deleting the tracked prefix anywhere
+# could erase unrelated text after an in-window caret/field move.
+commit_fn = osk[osk.index("function commitSuggestion(word)"):]
+commit_fn = commit_fn[:commit_fn.index("\n  function activate")]
+assert "KEY 14" not in commit_fn, "commitSuggestion still backspaces"
+assert "commitSuffix" in commit_fn
+print("ok - suggestion acceptance never deletes")
+
 hook = Path("pacman/99-omarchy-osk-rebuild.hook.in").read_text(encoding="utf-8")
 for token, value in (("@OSK_DIR@", "/home/test/src/omarchy-osk"),
                      ("@OSK_USER@", "testuser"), ("@OSK_HOME@", "/home/testuser"),

@@ -64,21 +64,19 @@ Item {
   // since the last space/enter/backspace-to-empty), tracked only in QML —
   // the plugin never reads the focused client's text, so the strip can go
   // stale if the user types with a physical keyboard while it is open.
-  // predictWordCap is the most letters we will delete to commit a
-  // suggestion. Each letter is KEY down+up, plus one TEXT and a space
-  // (KEY 57 down+up): the compositor ring holds 64 commands and drops
-  // the rest, so a longer tracked word could erase the prefix and lose
-  // the replacement. Past the cap we count extras in wordOverflow and
-  // hide the strip until backspace catches up.
+  // predictWordCap bounds the tracked prefix length. Acceptance appends
+  // only the completion tail (one TEXT + KEY 57 space), so the cap is
+  // no longer about ring safety — it limits how stale the tracked word
+  // can get before the strip hides. Past the cap the strip hides
+  // (wordOverflow) until backspace catches up.
   property string currentWord: ""
   property int wordOverflow: 0
   // Focus fingerprint stamped when the tracked word starts (address +
-  // class + title + workspace of the active toplevel). A suggestion
-  // commit deletes `currentWord` in whatever client is focused, so it
-  // must refuse — and clear the word — when the context moved since the
-  // prefix was typed. Title moves with tabs but also with typing in some
-  // clients; the address+class+workspace core catches window switches,
-  // and a title drift only loses a suggestion, never deletes wrongly.
+  // class + title + workspace of the active toplevel). Acceptance never
+  // deletes, but a window switch still invalidates the word: the strip
+  // clears eagerly, and a context mismatch at tap time sends nothing.
+  // Title moves with tabs but also with typing in some clients; a drift
+  // only loses a suggestion.
   property string wordContext: ""
   readonly property string focusContext: {
     var top = Hyprland.toplevels && Hyprland.toplevels.values
@@ -1287,31 +1285,27 @@ Item {
     }
   }
 
-  // One leading capital capitalises the suggestion. A prefix that is
-  // entirely uppercase (and longer than one letter) commits in capitals.
-  function applyCase(typed, word) {
+  // Non-destructive acceptance: insert only the part of the suggestion
+  // that extends the tracked prefix. This platform cannot verify the
+  // caret or field (no text-input readback), so deleting the prefix —
+  // by backspace — could erase unrelated text after a caret move or
+  // field switch inside the same window. Appending can only ever add
+  // the completion's tail. The focus fingerprint remains as a
+  // stale-strip guard: a window switch clears the word, and a mismatch
+  // at tap time sends nothing at all.
+  function commitSuffix(typed, word) {
     if (!typed || !word)
-      return word
-    var allUpper = typed.length > 1
-    for (var i = 0; i < typed.length; i++) {
-      if (!root.isUpperChar(typed[i])) {
-        allUpper = false
-        break
-      }
-    }
-    if (allUpper)
-      return word.toUpperCase()
-    if (root.isUpperChar(typed[0]))
-      return word.charAt(0).toUpperCase() + word.slice(1)
-    return word
+      return ""
+    var t = String(typed).toLowerCase()
+    var w = String(word).toLowerCase()
+    if (w.indexOf(t) !== 0)
+      return ""
+    return String(word).substring(typed.length)
   }
 
   function commitSuggestion(word) {
     if (!root.predictAvailable || typeof word !== "string" || root.wordOverflow > 0)
       return
-    // Root-cause guard: deleting the tracked prefix is only safe in the
-    // exact input context it was typed in. A focus/caret move since
-    // then means the strip is stale — drop it, touch nothing.
     if (!root.contextMatches()) {
       root.clearTrackedWord()
       return
@@ -1320,16 +1314,18 @@ Item {
       return
     if (!root.isWordString(word) || word.length > 64)
       return
-    const text = root.applyCase(root.currentWord, word)
-    if (!root.isWordString(text) || text.length > 80)
+    // Casing: the typed prefix already carries its case ("Hel" + "lo"
+    // reads "Hello"), so only an all-caps prefix needs the tail shouted
+    // too. Everything else appends the dictionary tail as-is.
+    var suffix = root.commitSuffix(root.currentWord, word)
+    if (root.currentWord.length > 1 &&
+        root.currentWord === root.currentWord.toUpperCase())
+      suffix = suffix.toUpperCase()
+    if (!root.isWordString(suffix) || suffix.length > 80)
       return
     root.stopRepeat()
-    const nuke = root.currentWord.length
-    for (let i = 0; i < nuke; i++) {
-      send("KEY 14 1")
-      send("KEY 14 0")
-    }
-    send("TEXT " + text)
+    if (suffix.length > 0)
+      send("TEXT " + suffix)
     // Same key as the space bar (evdev 57), so the next letter starts a
     // new word in the client and in the tracker.
     send("KEY 57 1")
@@ -1658,7 +1654,7 @@ Item {
 
   onOpenedChanged: syncPanel()
   onPanelHChanged: syncPanel()
-  Component.onCompleted: { // rev40
+  Component.onCompleted: { // rev41
     // @@loaded@@
     root.startConfigLoad()
   }

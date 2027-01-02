@@ -58,39 +58,31 @@ eq(stripSuggestions("h"), [], "one char suggests nothing");
 
 // Mirror of Osk.qml commitSuggestion()'s casing: a typed leading capital
 // carries over to the committed word; all-lowercase stays lowercase.
-// Mirror of Osk.qml applyCase(): one leading capital capitalises the
-// suggestion; an all-uppercase prefix longer than one letter commits
-// in capitals.
-function isUpperChar(ch) {
-  if (!ch)
-    return false;
-  const c = ch.charCodeAt(0);
-  return (c >= 65 && c <= 90) || (c >= 0xC0 && c <= 0xDE && c !== 0xD7);
+// Mirror of Osk.qml's non-destructive acceptance: only the completion
+// tail is inserted — never a backspace. The typed prefix already
+// carries its case; an all-caps prefix shouts the tail too.
+function commitSuffix(typed, word) {
+  if (!typed || !word)
+    return "";
+  const t = String(typed).toLowerCase();
+  const w = String(word).toLowerCase();
+  if (w.indexOf(t) !== 0)
+    return "";
+  let suffix = String(word).substring(typed.length);
+  if (typed.length > 1 && typed === typed.toUpperCase())
+    suffix = suffix.toUpperCase();
+  return suffix;
 }
-function commitText(currentWord, word) {
-  if (!currentWord || !word)
-    return word;
-  let allUpper = currentWord.length > 1;
-  for (let i = 0; i < currentWord.length; i++) {
-    if (!isUpperChar(currentWord[i])) {
-      allUpper = false;
-      break;
-    }
-  }
-  if (allUpper)
-    return word.toUpperCase();
-  if (isUpperChar(currentWord[0]))
-    return word[0].toUpperCase() + word.slice(1);
-  return word;
-}
-eq(commitText("Hel", "hello"), "Hello", "typed capital carries to commit");
-eq(commitText("hel", "hello"), "hello", "lowercase commit stays lowercase");
-eq(commitText("HEL", "hello"), "HELLO", "all-caps prefix commits in capitals");
-eq(commitText("H", "hello"), "Hello", "a single capital does not shout the word");
+eq(commitSuffix("hel", "hello"), "lo", "append keeps typed prefix");
+eq(commitSuffix("Hel", "hello"), "lo", "capitalised prefix completes to Hello");
+eq(commitSuffix("HEL", "hello"), "LO", "all-caps prefix shouts the tail");
+eq(commitSuffix("H", "hello"), "ello", "single capital appends plainly");
+eq(commitSuffix("xyz", "hello"), "", "non-prefix suggestion appends nothing");
+eq(commitSuffix("hello", "hello"), "", "exact word appends nothing");
 eq(stripSuggestions("Hel"), ["help", "hello", "hell"], "capitalised prefix still suggests");
 
-// Mirror of the ring cap: the compositor queue is 64 commands and drops
-// on overflow. 20 letters is 40 KEY events plus one TEXT.
+// Mirror of the tracked-word cap: past 20 letters the strip hides until
+// backspace catches up (acceptance itself is one TEXT + space).
 const WORD_CAP = 20;
 function track(chars) {
   let word = "";

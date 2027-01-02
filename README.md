@@ -123,8 +123,8 @@ one-shot shift behave phone-style.
 
 An optional **suggestion strip** can appear above the keys: it tracks the
 word being typed and offers the most frequent dictionary completions;
-tapping one replaces the partial word and types a space after it (a
-leading capital is kept, and an all-caps prefix commits in capitals). Enable it in the bar applet
+tapping one appends the missing tail and types a space after it (never
+deletes — the caret/field can't be verified from here). Enable it in the bar applet
 ("Word suggestions") or with `omarchy-shell ekollof.osk setPredict on`.
 The word list for the active layout is loaded only while suggestions are
 on. Dictionaries ship for English and the wordfreq small lists for
@@ -134,8 +134,7 @@ including variants that change language (`ca` is French, `ca(eng)` is
 English, `ch(fr)` is French). Layouts and variants with no list simply
 show no strip. The tracked word is built purely from our own taps, so
 the strip can go stale if you also type with a physical keyboard while
-it is open. Words longer than 20 letters stop offering completions, so
-accepting one cannot overflow the compositor command queue.
+it is open. Words longer than 20 letters stop offering completions.
 
 Settings live in `~/.config/omarchy/osk.json` (layout, repeat, fling,
 pointer slop/long-press, touch swallow, word suggestions) and are editable
