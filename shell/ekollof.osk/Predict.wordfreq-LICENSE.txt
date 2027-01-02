@@ -1,0 +1,29 @@
+wordfreq data — CC BY-SA 4.0
+
+The Predict.da.js, Predict.de.js, Predict.es.js, Predict.fr.js,
+Predict.it.js, Predict.nl.js, Predict.pt.js, Predict.sv.js,
+Predict.nb.js, Predict.fi.js and Predict.pl.js files in this directory
+contain word lists derived from the "small" frequency lists of the
+wordfreq project (https://github.com/rspeer/wordfreq), filtered to the
+most frequent letters-only word forms.
+
+wordfreq is freely redistributable under the Creative Commons
+Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The retelling of frequency information here is derived from data
+sourced from Google Books Ngrams (acknowledgement of Google Books
+Ngram Viewer as the source, and inclusion of a link to
+http://books.google.com/ngrams, would be appreciated), the Leeds
+Internet Corpus, Wikipedia, ParaCrawl, OpenSubtitles and the SUBTLEX
+word lists (SUBTLEX authors: Marc Brysbaert et al.,
+https://www.ugent.be/pp/experimentalpsychology/en/research/documents)
+as credited by the wordfreq project.
+
+Attribution: Robyn Speer / Luminoso Insight — wordfreq.
+
+Note: wordfreq's *code* and documentation — including the upstream
+project's restrictions on certain uses of its documentation — do not
+apply to the data files listed above, which the project explicitly
+permits to be redistributed under CC BY-SA 4.0. This project ships
+only the processed word lists, not wordfreq itself.
